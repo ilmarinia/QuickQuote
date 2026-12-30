@@ -111,14 +111,38 @@ function saveQuote(){
  render();notify('Preventivo '+q.number+' salvato.');return true
 }
 function showSaved(q){const t=totals(q);show(`Preventivo ${q.number}`,`<div class="hero"><div class="eyebrow">${h(dateLabel(q.date))} · ${h(q.client)}</div><strong>${money(t.total)}</strong><div class="subrow"><span>${h(q.project||'Preventivo')}</span><span>${q.lines.length} voci</span></div></div><div class="total-table">${q.lines.map(l=>`<div class="line row"><div><strong>${h(l.name)}</strong><div class="small">${l.qty} × ${money(l.price)}${l.options.length?' · '+h(l.options.map(o=>o.name).join(', ')):''}</div></div><strong>${money(lineValue(l))}</strong></div>`).join('')}${renderTotals(t)}</div><div class="actions">${btn('edit-quote','Modifica','secondary',`data-id="${h(q.id)}"`)}${btn('saved-pdf','PDF / Condividi','primary',`data-id="${h(q.id)}"`)}</div><div class="actions">${btn('copy-quote','Duplica','outline',`data-id="${h(q.id)}"`)}${btn('delete-quote','Elimina','danger',`data-id="${h(q.id)}"`)}</div>`)}
-function showSettings(){show('Impostazioni',`<form id="settingsForm">${field('Il tuo nome o studio','name',state.settings.name,'text','maxlength="300" placeholder="Intestazione PDF"')}${area('Recapiti e dati di fatturazione','details',state.settings.details,'placeholder="Indirizzo, email, P. IVA..."')}${field('IVA predefinita (%)','defaultVat',state.settings.defaultVat,'number','min="0" max="100" step="0.01"')}<button class="btn primary full" type="submit">Salva impostazioni</button></form><div class="settings-block" style="margin-top:22px"><h2>Backup locale</h2><p class="small" style="margin:8px 0">Il sito non invia il listino o i preventivi a server esterni. Esporta un file di backup per sicurezza o per trasferire i dati su un altro dispositivo.</p><div class="actions">${btn('backup','Esporta JSON','secondary')}${btn('restore','Importa JSON','outline')}</div></div><div class="settings-block"><h2>Installazione iPhone</h2><p class="small">Da Safari, apri Condividi e scegli “Aggiungi alla schermata Home”. I dati sono separati per browser e dispositivo: usa il backup per trasferirli.</p></div>`) }
+function showSettings(){show('Impostazioni',`<form id="settingsForm">${field('Il tuo nome o studio','name',state.settings.name,'text','maxlength="300" placeholder="Intestazione PDF"')}${area('Recapiti e dati di fatturazione','details',state.settings.details,'placeholder="Indirizzo, email, P. IVA..."')}${field('IVA predefinita (%)','defaultVat',state.settings.defaultVat,'number','min="0" max="100" step="0.01"')}<button class="btn primary full" type="submit">Salva impostazioni</button></form><div class="settings-block" style="margin-top:22px"><h2>Backup locale</h2><p class="small" style="margin:8px 0">Il sito non invia il listino o i preventivi a server esterni. Esporta un backup per sicurezza o per trasferire i dati. Un file di listino contrassegnato aggiunge solo servizi mancanti; un backup completo ripristina tutto l’archivio.</p><div class="actions">${btn('backup','Esporta JSON','secondary')}${btn('restore','Importa JSON','outline')}</div></div><div class="settings-block"><h2>Installazione iPhone</h2><p class="small">Da Safari, apri Condividi e scegli “Aggiungi alla schermata Home”. I dati sono separati per browser e dispositivo: usa il backup per trasferirli.</p></div>`) }
 function navigate(to){tab=to;close();render();window.scrollTo(0,0)}
 function discardAllowed(){return !hasDraft()||confirm('Sostituire la bozza aperta? I preventivi già salvati resteranno nello storico.')}
 function get(id){return state.services.find(s=>s.id===id)}
 function getQuote(id){return state.quotes.find(q=>q.id===id)}
 function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),40000)}
 function exportBackup(){download(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),`QuickQuote-backup-${today()}.json`);notify('Backup esportato.')}
-$('#backupInput').addEventListener('change',async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;try{if(file.size>15e6)throw Error('Il file è troppo grande.');const imported=validate(JSON.parse(await file.text()));if(!confirm(`Importare ${imported.services.length} servizi e ${imported.quotes.length} preventivi? Questo sostituisce i dati locali attuali; esporta prima un backup se vuoi conservarli.`))return;const old=state,oldErr=storageError;state=imported;storageError=false;if(!persist()){state=old;storageError=oldErr;return}close();render();notify('Backup ripristinato.')}catch(err){notify(err.message||'Backup non valido.')}});
+// A catalog-only import never replaces the existing archive, settings, numbering or draft.
+function catalogKey(s){return s.category+'\u0000'+s.name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('it').replace(/[^a-z0-9]+/g,' ').trim()}
+function planCatalogMerge(existing, importedServices){
+ const ids=new Set(existing.services.map(s=>s.id)), names=new Set(existing.services.map(catalogKey)), added=[];
+ for(const service of importedServices){const key=catalogKey(service);if(ids.has(service.id)||names.has(key))continue;ids.add(service.id);names.add(key);added.push(clone(service))}
+ const next=clone(existing);next.services.push(...added);
+ return {next:validate(next),added:added.length,skipped:importedServices.length-added.length};
+}
+function addCatalog(imported){
+ if(storageError)throw Error('Archivio locale non leggibile. Esporta o ripristina un backup prima di importare il listino.');
+ const plan=planCatalogMerge(state,imported.services);
+ if(!plan.added){notify('Listino già presente: nessuna modifica.');return false}
+ if(!confirm(`Aggiungere ${plan.added} servizi al listino? ${plan.skipped} già presenti saranno ignorati. Preventivi, bozza, prezzi esistenti, storico e impostazioni restano invariati.`))return false;
+ const old=state;state=plan.next;if(!persist()){state=old;return false}close();render();notify(`Aggiunti ${plan.added} servizi al listino. ${plan.skipped} già presenti.`);return true;
+}
+$('#backupInput').addEventListener('change',async e=>{
+ const file=e.target.files[0];e.target.value='';if(!file)return;
+ try{
+  if(file.size>15e6)throw Error('Il file è troppo grande.');
+  const imported=validate(JSON.parse(await file.text()));
+  if(imported.catalogOnly===true){addCatalog(imported);return}
+  if(!confirm(`Importare ${imported.services.length} servizi e ${imported.quotes.length} preventivi? Questo sostituisce i dati locali attuali; esporta prima un backup se vuoi conservarli.`))return;
+  const old=state,oldErr=storageError;state=imported;storageError=false;if(!persist()){state=old;storageError=oldErr;return}close();render();notify('Backup ripristinato.');
+ }catch(err){notify(err.message||'Backup non valido.');}
+});
 function pdfBlob(q){
  const t=totals(q), pages=[];let commands=[],y=730,page=0;
  const latin=s=>String(s??'').replace(/€/g,'\x80').replace(/[’‘]/g,"'").replace(/[–—]/g,'-').replace(/…/g,'...').replace(/[^\x20-\xff]/g,'?');
