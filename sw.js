@@ -1,5 +1,5 @@
-const CACHE = 'quickquote-catalog12-20261230';
-const ASSETS = ['./','./index.html','./styles.css?v=catalog12','./app.js?v=catalog12','./manifest.webmanifest?v=brand8','./am-icon-192-v8.png','./am-icon-512-v8.png','./apple-touch-icon-am-v8.png','./am-header-mark-v6.png'];
+const CACHE = 'quickquote-catalog13-20261230';
+const ASSETS = ['./','./index.html','./styles.css?v=catalog13','./app.js?v=catalog13','./manifest.webmanifest?v=brand8','./am-icon-192-v8.png','./am-icon-512-v8.png','./apple-touch-icon-am-v8.png','./am-header-mark-v6.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS.map(f=>new Request(new URL(f,self.location.href),{cache:"reload"})))).then(()=>self.skipWaiting())); });
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('quickquote-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',e=>{

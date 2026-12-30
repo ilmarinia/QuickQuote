@@ -219,7 +219,7 @@ function saveQuote(){
  render();notify('Preventivo '+q.number+' salvato.');return true
 }
 function showSaved(q){const t=totals(q);show(`Preventivo ${q.number}`,`<div class="hero"><div class="eyebrow">${h(dateLabel(q.date))} · ${h(q.client)}</div><strong>${money(t.total)}</strong><div class="subrow"><span>${h(q.project||'Preventivo')}</span><span>${q.lines.length} voci</span></div></div><div class="total-table">${q.lines.map(l=>`<div class="line row"><div><strong>${h(l.name)}</strong><div class="small">${l.qty} × ${money(l.price)}${l.options.length?' · '+h(l.options.map(optionSummary).join(', ')):''}</div></div><strong>${money(lineValue(l))}</strong></div>`).join('')}${renderTotals(t)}</div><div class="actions">${btn('edit-quote','Modifica','secondary',`data-id="${h(q.id)}"`)}${btn('saved-pdf','PDF / Condividi','primary',`data-id="${h(q.id)}"`)}</div><div class="actions">${btn('copy-quote','Duplica','outline',`data-id="${h(q.id)}"`)}${btn('delete-quote','Elimina','danger',`data-id="${h(q.id)}"`)}</div>`)}
-function showSettings(){show('Impostazioni',`<form id="settingsForm">${field('Il tuo nome o studio','name',state.settings.name,'text','maxlength="300" placeholder="Intestazione PDF"')}${area('Recapiti e dati di fatturazione','details',state.settings.details,'placeholder="Indirizzo, email, P. IVA..."')}${field('IVA predefinita (%)','defaultVat',state.settings.defaultVat,'number','min="0" max="100" step="0.01"')}<button class="btn primary full" type="submit">Salva impostazioni</button></form><div class="settings-block" style="margin-top:22px"><h2>Backup locale</h2><p class="small" style="margin:8px 0">Il sito non invia il listino o i preventivi a server esterni. Esporta un backup per sicurezza o per trasferire i dati. Un file listino aggiunge servizi mancanti; una revisione verificata può aggiornare solo le voci originali non modificate, preservando archivio e prezzi personalizzati. Un backup completo ripristina tutto l’archivio.</p><div class="actions">${btn('backup','Esporta JSON','secondary')}${btn('restore','Importa JSON','outline')}</div></div><div class="settings-block"><h2>Installazione iPhone</h2><p class="small">Da Safari, apri Condividi e scegli “Aggiungi alla schermata Home”. I dati sono separati per browser e dispositivo: usa il backup per trasferirli.</p></div>`) }
+function showSettings(){show('Impostazioni',`<form id="settingsForm">${field('Il tuo nome o studio','name',state.settings.name,'text','maxlength="300" placeholder="Intestazione PDF"')}${area('Recapiti e dati di fatturazione','details',state.settings.details,'placeholder="Indirizzo, email, P. IVA..."')}${field('IVA predefinita (%)','defaultVat',state.settings.defaultVat,'number','min="0" max="100" step="0.01"')}<button class="btn primary full" type="submit">Salva impostazioni</button></form><div class="settings-block" style="margin-top:22px"><h2>Backup locale</h2><p class="small" style="margin:8px 0">Il sito non invia il listino o i preventivi a server esterni. Esporta un backup per sicurezza o per trasferire i dati. Un file listino aggiunge servizi mancanti; una revisione verificata può aggiornare o archiviare solo le voci originali non modificate, preservando preventivi e personalizzazioni. Un backup completo ripristina tutto l’archivio.</p><div class="actions">${btn('backup','Esporta JSON','secondary')}${btn('restore','Importa JSON','outline')}</div></div><div class="settings-block"><h2>Installazione iPhone</h2><p class="small">Da Safari, apri Condividi e scegli “Aggiungi alla schermata Home”. I dati sono separati per browser e dispositivo: usa il backup per trasferirli.</p></div>`) }
 function navigate(to){tab=to;close();render();window.scrollTo(0,0)}
 function discardAllowed(){return !hasDraft()||confirm('Sostituire la bozza aperta? I preventivi già salvati resteranno nello storico.')}
 function get(id){return state.services.find(s=>s.id===id)}
@@ -237,18 +237,25 @@ function planCatalogMerge(existing, importedServices){
 function serviceSignature(s){return JSON.stringify([s.id,s.name,s.category,s.price,s.description,s.options.map(o=>[o.id,o.name,o.price,o.repeatable===true,o.qty??null])]);}
 function planCatalogUpgrade(existing,imported){
  const m=imported.catalogMigration;
- if(!m||m.version!==2||!Array.isArray(m.originals)||!Array.isArray(m.archive))throw Error('Formato aggiornamento listino non valido.');
+ if(!m||![2,3].includes(m.version)||!Array.isArray(m.originals)||!Array.isArray(m.archive))throw Error('Formato aggiornamento listino non valido.');
  const originals=validate({...blank(),services:m.originals}).services;
- const base=new Map(originals.map(x=>[x.id,x])), incoming=new Map(imported.services.map(x=>[x.id,x]));
- if(m.archive.some(a=>!a||!base.has(a.id)||incoming.has(a.id)||!incoming.has(a.replacementId)))throw Error('Riferimenti di migrazione non validi.');
+ const base=new Map(originals.map(x=>[x.id,[serviceSignature(x)]])), incoming=new Map(imported.services.map(x=>[x.id,x]));
+ if(m.version===3){
+  if(m.originalVariants!==undefined&&(!Array.isArray(m.originalVariants)||m.originalVariants.length>5))throw Error('Varianti di migrazione non valide.');
+  for(const rows of (m.originalVariants||[])){
+   const variants=validate({...blank(),services:rows}).services;
+   for(const x of variants){if(!base.has(x.id))throw Error('Variante originale non riconosciuta.');base.get(x.id).push(serviceSignature(x))}
+  }
+ }
+ const matchesOriginal=s=>base.get(s.id)?.includes(serviceSignature(s))===true;
+ if(m.archive.some(a=>!a||!base.has(a.id)||incoming.has(a.id)||!(m.version===3&&a.replacementId===null)&&!incoming.has(a.replacementId))||new Set(m.archive.map(x=>x.id)).size!==m.archive.length)throw Error('Riferimenti di migrazione non validi.');
  const next=clone(existing), byId=new Map(next.services.map(x=>[x.id,x])), names=new Set(next.services.map(catalogKey));
  let added=0,updated=0,archived=0,unchanged=0,customized=0;
  for(const row of imported.services){
   const prior=byId.get(row.id);
   if(prior){
    if(serviceSignature(prior)===serviceSignature(row)){unchanged++;continue}
-   const expected=base.get(row.id);
-   if(!expected||prior.archived||prior.catalogArchivalOptOut||serviceSignature(prior)!==serviceSignature(expected)){customized++;continue}
+   if(prior.archived||prior.catalogArchivalOptOut||!matchesOriginal(prior)){customized++;continue}
    const replacement=clone(row),i=next.services.findIndex(s=>s.id===row.id);next.services[i]=replacement;byId.set(row.id,replacement);names.delete(catalogKey(prior));names.add(catalogKey(row));updated++;
   }else if(names.has(catalogKey(row))){customized++}
   else{const replacement=clone(row);next.services.push(replacement);byId.set(row.id,replacement);names.add(catalogKey(row));added++}
@@ -257,7 +264,8 @@ function planCatalogUpgrade(existing,imported){
   const prior=byId.get(entry.id),replacement=byId.get(entry.replacementId);
   if(!prior)continue;
   if(prior.archived){unchanged++;continue}
-  if(prior.catalogArchivalOptOut||serviceSignature(prior)!==serviceSignature(base.get(entry.id))||!replacement||serviceSignature(replacement)!==serviceSignature(incoming.get(entry.replacementId))){customized++;continue}
+  const standalone=m.version===3&&entry.replacementId===null;
+  if(prior.catalogArchivalOptOut||!matchesOriginal(prior)||(!standalone&&(!replacement||serviceSignature(replacement)!==serviceSignature(incoming.get(entry.replacementId))))){customized++;continue}
   prior.archived=true;archived++;
  }
  return {next:validate(next),added,updated,archived,customized,unchanged};
@@ -267,7 +275,7 @@ function addCatalog(imported){
  const upgrade=!!imported.catalogMigration;const plan=upgrade?planCatalogUpgrade(state,imported):planCatalogMerge(state,imported.services);
  const changes=plan.added+(plan.updated||0)+(plan.archived||0);
  if(!changes){notify(upgrade?`Listino aggiornato o personalizzato: nessuna modifica. ${plan.customized} voci personalizzate mantenute.`:'Listino già presente: nessuna modifica.');return false}
- const message=upgrade?`Aggiornare il listino? ${plan.added} nuovi servizi, ${plan.updated} voci originali aggiornate, ${plan.archived} accorpate in archivio ripristinabile. ${plan.customized} voci personalizzate saranno mantenute. Storico, bozza, numerazione e impostazioni restano invariati.`:`Aggiungere ${plan.added} servizi al listino? ${plan.skipped} già presenti saranno ignorati. Preventivi, bozza, prezzi esistenti, storico e impostazioni restano invariati.`;
+ const message=upgrade?`Aggiornare il listino? ${plan.added} nuovi servizi, ${plan.updated} voci originali aggiornate, ${plan.archived} spostate nell’archivio ripristinabile. ${plan.customized} voci personalizzate saranno mantenute. Storico, bozza, numerazione e impostazioni restano invariati.`:`Aggiungere ${plan.added} servizi al listino? ${plan.skipped} già presenti saranno ignorati. Preventivi, bozza, prezzi esistenti, storico e impostazioni restano invariati.`;
  if(!confirm(message))return false;
  const old=state;state=plan.next;if(!persist()){state=old;return false}close();render();notify(upgrade?`Listino aggiornato: ${plan.added} nuovi, ${plan.updated} aggiornati, ${plan.archived} archiviati.`:`Aggiunti ${plan.added} servizi al listino. ${plan.skipped} già presenti.`);return true;
 }
