@@ -1,4 +1,4 @@
-const CACHE = 'quickquote-brand6-20261230';
+const CACHE = 'quickquote-brand7-20261230';
 const ASSETS = ['./','./index.html','./styles.css?v=brand4','./app.js?v=brand4','./manifest.webmanifest?v=brand5','./am-icon-192-v5.png','./am-icon-512-v5.png','./apple-touch-icon-am-v5.png','./am-header-mark-v6.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())); });
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('quickquote-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
