@@ -1,11 +1,11 @@
 (function(){
 'use strict';
-const KEY='quickquote:v1', cats=['Grafica','Fotografia','Video','Web','Social Media','Altro'], icons={'Grafica':'✦','Fotografia':'◉','Video':'▷','Web':'⌘','Social Media':'#','Altro':'＋'};
+const KEY='quickquote:v1', cats=['Grafica','Fotografia','Video','Web','Social Media','Altro'];
 const $=s=>document.querySelector(s), id=()=>crypto.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 const emptyQuote=()=>({id:id(),number:'',date:today(),client:'',email:'',project:'',notes:'',validity:'',vat:0,discount:0,lines:[]});
 const blank=()=>({schema:1,services:[],quotes:[],draft:emptyQuote(),settings:{name:'',details:'',defaultVat:0},nextNumber:1});
-let state=blank(), tab='quote', category='Tutti', catalogSearch='', historySearch='', toastTimer, storageError=false;
+let state=blank(), tab='quote', historySearch='', toastTimer, storageError=false;
 const h=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=c=>new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(c/100);
 const inputEuro=c=>(c/100).toFixed(2).replace('.',',');
@@ -49,19 +49,48 @@ function renderQuote(){
  <div class="grid"><div>
  <section class="card"><div class="cardhead"><h2><span class="num">01</span> Cliente</h2><span class="pill">Bozza</span></div><div class="split">${field('Nome o azienda','client',q.client,'text','data-draft autocomplete="organization" placeholder="Es. Studio Rossi" maxlength="300"')}${field('Data','date',q.date,'date','data-draft required')}</div>${field('Email (facoltativa)','email',q.email,'email','data-draft placeholder="cliente@email.it"')}${field('Titolo lavoro','project',q.project,'text','data-draft placeholder="Es. Identità visiva" maxlength="300"')}</section>
  <section class="card"><div class="cardhead"><h2><span class="num">02</span> Servizi</h2>${btn('pick','＋ Aggiungi','secondary')}</div>
- ${q.lines.length?q.lines.map((l,i)=>`<div class="line"><div class="row"><button class="service-row" data-action="edit-line" data-id="${h(l.id)}"><span class="service-icon">${icons[l.category]||'＋'}</span><div class="body"><h3>${h(l.name)}</h3><div class="line-sub">${l.qty} × ${money(l.price)}${l.options.length?' · '+l.options.map(o=>h(o.name)).join(', '):''}</div></div><div class="money">${money(lineValue(l))}</div></button><button type="button" class="subtle" aria-label="Rimuovi ${h(l.name)}" data-action="remove-line" data-id="${h(l.id)}">✕</button></div></div>`).join(''):empty('▤','Nessun servizio aggiunto','Seleziona un servizio dal listino oppure inserisci una voce libera.',btn('pick','Scegli servizio','primary'))}
+ ${q.lines.length?q.lines.map((l,i)=>`<div class="line"><div class="row"><button class="service-row" data-action="edit-line" data-id="${h(l.id)}">${categoryIcon(l.category)}<div class="body"><h3>${h(l.name)}</h3><div class="line-sub">${l.qty} × ${money(l.price)}${l.options.length?' · '+l.options.map(o=>h(o.name)).join(', '):''}</div></div><div class="money">${money(lineValue(l))}</div></button><button type="button" class="subtle" aria-label="Rimuovi ${h(l.name)}" data-action="remove-line" data-id="${h(l.id)}">✕</button></div></div>`).join(''):empty('▤','Nessun servizio aggiunto','Seleziona un servizio dal listino oppure inserisci una voce libera.',btn('pick','Scegli servizio','primary'))}
  <div class="actions">${btn('custom','＋ Voce libera','outline')}</div></section>
  <section class="card"><div class="cardhead"><h2><span class="num">03</span> Condizioni</h2></div><div class="split">${field('Sconto %','discount',q.discount,'number','data-draft inputmode="decimal" min="0" max="100" step="0.01"')}${field('IVA %','vat',q.vat,'number','data-draft inputmode="decimal" min="0" max="100" step="0.01"')}</div>${field('Validità (facoltativa)','validity',q.validity,'text','data-draft placeholder="Es. 30 giorni"')}${area('Note e condizioni','notes',q.notes,'data-draft placeholder="Tempi, consegna, pagamento..."')}<p class="footnote">Sconto e IVA sono configurabili. Verifica le aliquote e le condizioni applicabili prima di inviare.</p></section>
  </div><aside><section class="card"><div class="cardhead"><h2>Riepilogo</h2><span class="pill green">€ EUR</span></div><div id="totalBox" class="total-table">${renderTotals(t)}</div><div class="sticky-actions">${btn('save-quote','Salva','secondary')}${btn('pdf','PDF / Condividi','primary')}</div><p class="footnote">Il preventivo e il listino restano su questo dispositivo. Fai periodicamente un backup.</p></section></aside></div>`;
 }
 function renderTotals(t){return `<div class="row"><span>Subtotale</span><strong>${money(t.sub)}</strong></div><div class="row"><span>Sconto</span><strong>− ${money(t.discount)}</strong></div><div class="row"><span>Netto</span><strong>${money(t.net)}</strong></div><div class="row"><span>IVA</span><strong>${money(t.tax)}</strong></div><div class="row grand"><span>Totale</span><strong>${money(t.total)}</strong></div>`}
 function updateTotals(){const t=totals(state.draft);if($('#heroTotal'))$('#heroTotal').textContent=money(t.total);if($('#dockTotal'))$('#dockTotal').textContent=money(t.total);if($('#totalBox'))$('#totalBox').innerHTML=renderTotals(t)}
+const categoryStyles={'Grafica':'design','Fotografia':'photo','Video':'video','Web':'web','Social Media':'social','Altro':'other'};
+const iconPaths={
+ 'Grafica':'<path d="m14 4 6 6-9 9-7 1 1-7 9-9Z"/><path d="m12 6 6 6M5 13l6 6"/>',
+ 'Fotografia':'<path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13.5" r="3.5"/>',
+ 'Video':'<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/>',
+ 'Web':'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/>',
+ 'Social Media':'<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5 9 9 0 0 1-3-.5L5 20l1.5-4A7.5 7.5 0 1 1 20 11.5Z"/><path d="M9 11.5h7M9 14.5h4"/>',
+ 'Altro':'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M3 12h18M10 12v2h4v-2"/>'
+};
+function categoryClass(c){return categoryStyles[c]||'other'}
+function categoryIcon(c){return `<span class="service-icon cat-${categoryClass(c)}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" focusable="false">${iconPaths[c]||iconPaths.Altro}</svg></span>`}
+const supplementLabel=n=>n===1?'1 supplemento':`${n} supplementi`;
+const serviceLabel=n=>n===1?'1 servizio':`${n} servizi`;
+const foldText=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('it').trim();
+const browse={catalog:{category:'Tutti',query:'',sort:'group'},picker:{category:'Tutti',query:'',sort:'group'}};
+const sortOptions=[['group','Per categoria'],['name','Nome A–Z'],['name-down','Nome Z–A'],['price-up','Prezzo crescente'],['price-down','Prezzo decrescente']];
+function visibleServices(view,source=state.services){
+ const query=foldText(view.query);const found=source.filter(s=>(view.category==='Tutti'||s.category===view.category)&&(!query||foldText(`${s.name} ${s.category}`).includes(query)));
+ const byName=(a,b)=>a.name.localeCompare(b.name,'it',{sensitivity:'base'})||a.id.localeCompare(b.id);
+ if(view.sort==='price-up')found.sort((a,b)=>a.price-b.price||byName(a,b));else if(view.sort==='price-down')found.sort((a,b)=>b.price-a.price||byName(a,b));else if(view.sort==='name-down')found.sort((a,b)=>-byName(a,b));else if(view.sort==='group')found.sort((a,b)=>cats.indexOf(a.category)-cats.indexOf(b.category)||byName(a,b));else found.sort(byName);
+ return found;
+}
+function serviceRow(s,kind){const meta=`${h(s.category)} · ${supplementLabel(s.options.length)}`;const action=kind==='picker'?'select-service':'edit-service';return `<button type="button" class="service-row browser-service cat-${categoryClass(s.category)}" data-action="${action}" data-id="${h(s.id)}" aria-label="${h(s.name+' · '+money(s.price))}">${categoryIcon(s.category)}<div class="body"><h3>${h(s.name)}</h3><p>${meta}</p></div><strong class="money">${money(s.price)}</strong></button>`;}
+function serviceResult(s,kind){return kind==='picker'?serviceRow(s,kind):`<article class="card browser-card">${serviceRow(s,kind)}${s.description?`<p class="line-sub service-description">${h(s.description)}</p>`:''}</article>`}
+function browserResults(kind,list,view){
+ if(!list.length)return `<section class="card browser-empty">${empty('▦',state.services.length?'Nessun servizio trovato':'Listino vuoto',state.services.length?'Prova un’altra ricerca o categoria.':'Crea un servizio per riutilizzarlo nei preventivi.',state.services.length?'':btn('new-service','Crea servizio','primary'))}</section>`;
+ if(view.sort!=='group')return `<div class="browser-list ${kind==='catalog'?'catalog-grid':''}">${list.map(s=>serviceResult(s,kind)).join('')}</div>`;
+ return cats.filter(c=>list.some(s=>s.category===c)).map(c=>{const group=list.filter(s=>s.category===c);return `<section class="service-group cat-${categoryClass(c)}"><div class="group-head"><span class="group-label">${categoryIcon(c)}<h3>${h(c)}</h3></span><span class="group-count">${serviceLabel(group.length)}</span></div><div class="browser-list ${kind==='catalog'?'catalog-grid':''}">${group.map(s=>serviceResult(s,kind)).join('')}</div></section>`}).join('');
+}
+function browserTools(kind,view,found){return `<div class="browser-tools ${kind==='picker'?'picker-tools':''}"><div class="browse-search-row"><label class="sr-only" for="${kind}Search">Cerca servizio o categoria</label><div class="browse-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg><input type="search" id="${kind}Search" placeholder="Cerca servizio o categoria…" value="${h(view.query)}" autocomplete="off" /></div></div><div class="browse-categories" aria-label="Tipologie di servizio">${['Tutti',...cats].map(c=>`<button type="button" class="browse-chip cat-${c==='Tutti'?'all':categoryClass(c)}" data-action="browse-category" data-browser="${kind}" data-id="${h(c)}" aria-pressed="${view.category===c}"><span class="category-dot" aria-hidden="true"></span><span>${c==='Tutti'?'Tutti':h(c)}</span></button>`).join('')}</div><div class="browse-sort"><div class="browse-count" id="${kind}Count" aria-live="polite">${serviceLabel(found.length)}</div><label class="sort-field" for="${kind}Sort"><span>Ordina</span><select id="${kind}Sort" aria-label="Ordina servizi">${sortOptions.map(([v,label])=>`<option value="${v}" ${view.sort===v?'selected':''}>${label}</option>`).join('')}</select></label></div></div>`;}
+function renderBrowser(kind){const view=browse[kind],found=visibleServices(view);return browserTools(kind,view,found)+`<div id="${kind}Results" class="browser-results">${browserResults(kind,found,view)}</div>`;}
+function updateBrowser(kind){const view=browse[kind],found=visibleServices(view);const result=$('#'+kind+'Results'),count=$('#'+kind+'Count');if(result)result.innerHTML=browserResults(kind,found,view);if(count)count.textContent=serviceLabel(found.length);document.querySelectorAll(`[data-action="browse-category"][data-browser="${kind}"]`).forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===view.category)));}
 function renderCatalog(){
- const found=state.services.filter(s=>(category==='Tutti'||s.category===category)&&`${s.name} ${s.description}`.toLowerCase().includes(catalogSearch.toLowerCase())).sort((a,b)=>a.name.localeCompare(b.name,'it'));
  return header('CONFIGURATORE','Listino','Organizza i tuoi servizi, prezzi e supplementi.',btn('new-service','＋ Servizio','primary'))+
- `<div class="hero"><div class="eyebrow">IL TUO CATALOGO</div><strong>${state.services.length} <span style="font-size:1.2rem;letter-spacing:0">servizi</span></strong><div class="subrow"><span>${state.services.reduce((s,x)=>s+x.options.length,0)} supplementi configurati</span><span class="accent">PREZZI NETTI</span></div></div>
- <input class="search" aria-label="Cerca nel listino" id="catalogSearch" placeholder="Cerca servizio..." value="${h(catalogSearch)}"><div class="chips">${['Tutti',...cats].map(c=>`<button class="chip ${c===category?'active':''}" data-action="category" data-id="${h(c)}">${h(c)}</button>`).join('')}</div>
- <div class="cards-grid">${found.length?found.map(s=>`<section class="card service-card"><button class="service-row" data-action="edit-service" data-id="${h(s.id)}"><span class="service-icon">${icons[s.category]}</span><div class="body"><h3>${h(s.name)}</h3><p>${h(s.category)} · ${s.options.length} supplementi</p></div><div class="money">${money(s.price)}</div></button>${s.description?`<p class="line-sub">${h(s.description)}</p>`:''}</section>`).join(''):`<section class="card">${empty('▦',state.services.length?'Nessun risultato':'Il tuo listino è ancora vuoto',state.services.length?'Prova a cambiare filtro.':'Crea un servizio con prezzo base e supplementi personalizzabili.',btn('new-service','Aggiungi servizio','primary'))}</section>`}</div>`;
+ `<div class="hero"><div class="eyebrow">IL TUO CATALOGO</div><strong>${state.services.length} <span style="font-size:1.2rem;letter-spacing:0">${state.services.length===1?'servizio':'servizi'}</span></strong><div class="subrow"><span>${supplementLabel(state.services.reduce((s,x)=>s+x.options.length,0))} configurat${state.services.reduce((s,x)=>s+x.options.length,0)===1?'o':'i'}</span><span class="accent">PREZZI NETTI</span></div></div>`+renderBrowser('catalog');
 }
 function renderHistory(){
  const found=state.quotes.filter(q=>`${q.client} ${q.project} ${q.number}`.toLowerCase().includes(historySearch.toLowerCase())).slice().sort((a,b)=>b.date.localeCompare(a.date)||b.number.localeCompare(a.number));
@@ -81,8 +110,7 @@ function showService(s){
 }
 function optionRow(o={id:id(),name:'',price:0}){return `<div class="option-edit" data-opt-id="${h(o.id)}">${field('Nome','optionName',o.name,'text','required maxlength="300" placeholder="Es. Urgenza"')}${field('€ netto','optionPrice',inputEuro(o.price),'text','required inputmode="decimal"')}<button type="button" aria-label="Elimina supplemento" data-action="remove-option">×</button></div>`}
 function chooseService(){
- const sorted=state.services.slice().sort((a,b)=>a.name.localeCompare(b.name,'it'));
- show('Aggiungi servizio',sorted.length?`<div class="stack">${sorted.map(s=>`<button class="card service-row" data-action="select-service" data-id="${h(s.id)}"><span class="service-icon">${icons[s.category]}</span><div class="body"><h3>${h(s.name)}</h3><p>${h(s.category)} · ${s.options.length} opzioni</p></div><strong class="money">${money(s.price)}</strong></button>`).join('')}</div>${btn('custom','＋ Voce libera','outline full')}`:empty('▦','Listino vuoto','Crea un servizio per poterlo riutilizzare oppure aggiungi una voce libera ora.',btn('new-service','Crea servizio','primary'))+btn('custom','＋ Voce libera','outline full'));
+ show('Aggiungi servizio',renderBrowser('picker')+`<div class="picker-custom">${btn('custom','＋ Voce libera','outline full')}</div>`);
 }
 function showLine(service,existing){
  const s=service||{id:'',name:existing?.name||'',category:existing?.category||'Altro',description:existing?.description||'',price:existing?.price||0,options:existing?.options||[]},l=existing||{id:id(),serviceId:s.id,name:s.name,category:s.category,description:s.description,price:s.price,qty:1,options:[]};
@@ -171,13 +199,15 @@ document.addEventListener('submit',e=>{const f=e.target;if(!['serviceForm','line
  if(f.id==='settingsForm'){const v=numPct(fd.get('defaultVat'));if(v===null){notify('Aliquota non valida.');return}state.settings={name:String(fd.get('name')).trim(),details:String(fd.get('details')).trim(),defaultVat:v};persist();close();notify('Impostazioni salvate.')}
 });
 document.addEventListener('input',e=>{const el=e.target;if(el.matches('[data-draft]')){const k=el.name;if(k==='vat'||k==='discount'){const v=numPct(el.value);if(v===null){el.setCustomValidity('Inserisci un valore da 0 a 100.');return}el.setCustomValidity('');state.draft[k]=v;updateTotals()}else state.draft[k]=el.value;persist()}
- if(el.id==='catalogSearch'||el.id==='historySearch'){const pos=el.selectionStart;if(el.id==='catalogSearch')catalogSearch=el.value;else historySearch=el.value;render();const ne=$('#'+el.id);ne.focus();ne.setSelectionRange(pos,pos)}
+ if(el.id==='catalogSearch'||el.id==='pickerSearch'){const kind=el.id==='catalogSearch'?'catalog':'picker';browse[kind].query=el.value;updateBrowser(kind)}
+ if(el.id==='historySearch'){const pos=el.selectionStart;historySearch=el.value;render();const ne=$('#'+el.id);ne.focus();ne.setSelectionRange(pos,pos)}
  if(el.closest('#lineForm')){const l=lineFromForm(el.closest('#lineForm'));$('#linePreview').textContent=l?'Importo: '+money(lineValue(l)):'Compila prezzo e quantità validi.'}
 });
+document.addEventListener('change',e=>{const el=e.target;if(el.id==='catalogSort'||el.id==='pickerSort'){const kind=el.id==='catalogSort'?'catalog':'picker';if(sortOptions.some(([v])=>v===el.value)){browse[kind].sort=el.value;updateBrowser(kind)}}});
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.tab){navigate(b.dataset.tab);return}const a=b.dataset.action,ref=b.dataset.id;if(!a)return;
  switch(a){
  case 'close':close();break;
- case 'category':category=ref;render();break;
+ case 'browse-category':{const kind=b.dataset.browser;if(browse[kind]&&['Tutti',...cats].includes(ref)){browse[kind].category=ref;updateBrowser(kind)}break;}
  case 'new-service':showService();break;
  case 'edit-service':{const s=get(ref);if(s)showService(s);break}
  case 'add-option':$('#optionRows').insertAdjacentHTML('beforeend',optionRow());$('#optionRows [data-opt-id]:last-child input')?.focus();break;
