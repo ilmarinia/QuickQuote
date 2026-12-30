@@ -1,5 +1,5 @@
-const CACHE = 'quickquote-brand3-20261230';
-const ASSETS = ['./','./index.html','./styles.css?v=brand3','./app.js?v=brand3','./manifest.webmanifest','./icon-192.png','./icon-512.png','./apple-touch-icon.png'];
+const CACHE = 'quickquote-brand4-20261230';
+const ASSETS = ['./','./index.html','./styles.css?v=brand4','./app.js?v=brand4','./manifest.webmanifest','./icon-192.png','./icon-512.png','./apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())); });
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('quickquote-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',e=>{

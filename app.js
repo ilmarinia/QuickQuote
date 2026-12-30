@@ -28,7 +28,7 @@ function validate(input){
  return clone(input);
 }
 try{const raw=localStorage.getItem(KEY);if(raw)state=validate(JSON.parse(raw));}
-catch(e){storageError=true;console.warn('QuickQuote: dati non letti',e)}
+catch(e){storageError=true;console.warn('Marini Alberto: dati non letti',e)}
 function persist(){if(storageError){notify('Archivio locale non disponibile. Esporta un backup prima di continuare.');return false}try{localStorage.setItem(KEY,JSON.stringify(state));return true}catch(e){notify('Memoria locale non disponibile. Esporta il backup.');return false}}
 function notify(t){const el=$('#toast');el.textContent=t;el.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.style.display='none',3600)}
 const btn=(a,t,kind='secondary',extra='')=>`<button type="button" class="btn ${kind}" data-action="${a}" ${extra}>${t}</button>`;
@@ -126,7 +126,7 @@ function pdfBlob(q){
  function put(s,x,y,size=11,bold=false,color='0.12 0.18 0.28'){commands.push(`${color} rg BT /${bold?'F2':'F1'} ${size} Tf 1 0 0 1 ${x} ${y} Tm (${esc(s)}) Tj ET`)}
  function rule(y){commands.push(`0.87 0.90 0.94 RG 0.7 w 42 ${y} m 553 ${y} l S`)}
  function wrap(s,max=76){const out=[];for(const p of String(s??'').split('\n')){let buf='';for(const w0 of p.split(/\s+/)){let w=w0;while(w.length>max){if(buf){out.push(buf);buf=''}out.push(w.slice(0,max));w=w.slice(max)}if(buf&&buf.length+w.length+1>max){out.push(buf);buf=w}else buf+=(buf?' ':'')+w}out.push(buf)}return out}
- function start(){commands=[];page++;commands.push('0.051 0.055 0.075 rg 0 774 595 68 re f');put('QuickQuote.',42,802,23,true,'1 1 1');put('PREVENTIVO  '+q.number,355,806,13,true,'1 1 1');put('Data '+dateLabel(q.date),355,786,10,false,'0.8 0.85 0.92');y=744}
+ function start(){commands=[];page++;commands.push('0.051 0.055 0.075 rg 0 774 595 68 re f');put('Marini Alberto',42,802,23,true,'1 1 1');put('PREVENTIVO  '+q.number,355,806,13,true,'1 1 1');put('Data '+dateLabel(q.date),355,786,10,false,'0.8 0.85 0.92');y=744}
  function finish(){rule(49);put('Preventivo '+q.number+'   |   Pagina '+page,42,30,9,false,'0.38 0.43 0.50');pages.push(commands.join('\n'))}
  function ensure(n){if(y-n<70){finish();start();put('CONTINUA',42,y,9,true,'0.56 0.31 0.0');y-=23}}
  function para(text,x=42,max=85,size=10,bold=false){for(const line of wrap(text,max)){ensure(15);put(line,x,y,size,bold);y-=15}}
