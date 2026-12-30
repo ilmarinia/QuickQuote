@@ -14,16 +14,18 @@ const clone=x=>JSON.parse(JSON.stringify(x));
 const int=(x,max=10000000000)=>Number.isInteger(x)&&x>=0&&x<=max;
 const valPrice=x=>{let s=String(x).trim().replace(/\s/g,'');if(!/^\d+(?:[.,]\d{1,2})?$/.test(s))return null;const n=Math.round(Number(s.replace(',','.'))*100);return int(n)?n:null};
 const numPct=x=>{const s=String(x).trim().replace(',','.'); if(s==='')return 0; const n=Number(s);return Number.isFinite(n)&&n>=0&&n<=100?Math.round(n*100)/100:null};
-const lineValue=l=>(l.price+l.options.reduce((s,o)=>s+o.price,0))*l.qty;
+const optionQty=o=>o.qty??1;
+const optionSummary=o=>optionQty(o)>1?`${optionQty(o)} × ${o.name}`:o.name;
+const lineValue=l=>(l.price+l.options.reduce((s,o)=>s+o.price*optionQty(o),0))*l.qty;
 function totals(q){let sub=q.lines.reduce((s,l)=>s+lineValue(l),0);let discount=Math.round(sub*q.discount/100);let net=sub-discount;let tax=Math.round(net*q.vat/100);return {sub,discount,net,tax,total:net+tax}}
 const textOk=(s,n=10000)=>typeof s==='string'&&s.length<=n;
 function validate(input){
  if(!input||input.schema!==1||!Array.isArray(input.services)||!Array.isArray(input.quotes)||!input.draft||!input.settings||!int(input.nextNumber,999999)||input.nextNumber<1)throw Error('Formato del backup non compatibile.');
  if(input.services.length>5000||input.quotes.length>10000)throw Error('Backup troppo grande.');
- const option=o=>o&&textOk(o.id,100)&&textOk(o.name,300)&&o.name.trim()&&int(o.price);
- const line=l=>l&&textOk(l.id,100)&&textOk(l.serviceId,100)&&textOk(l.name,300)&&l.name.trim()&&textOk(l.category,100)&&textOk(l.description)&&int(l.price)&&int(l.qty,9999)&&l.qty>0&&Array.isArray(l.options)&&l.options.every(option);
+ const option=o=>o&&textOk(o.id,100)&&textOk(o.name,300)&&o.name.trim()&&int(o.price)&&(o.repeatable===undefined||typeof o.repeatable==='boolean')&&(o.qty===undefined||(int(o.qty,9999)&&o.qty>0));
+ const line=l=>l&&textOk(l.id,100)&&textOk(l.serviceId,100)&&textOk(l.name,300)&&l.name.trim()&&textOk(l.category,100)&&textOk(l.description)&&int(l.price)&&int(l.qty,9999)&&l.qty>0&&Array.isArray(l.options)&&l.options.every(option)&&(!l.options.some(o=>o.qty!==undefined)||Number.isSafeInteger(lineValue(l)));
  const quote=(q,isDraft=false)=>q&&['id','number','date','client','email','project','notes','validity'].every(k=>textOk(q[k]))&&(isDraft&&q.date===''||/^\d{4}-\d\d-\d\d$/.test(q.date))&&numPct(q.discount)!==null&&typeof q.discount==='number'&&numPct(q.vat)!==null&&typeof q.vat==='number'&&Array.isArray(q.lines)&&q.lines.every(line)&&(!q.provider||(textOk(q.provider.name,300)&&textOk(q.provider.details)));
- if(!input.services.every(s=>s&&textOk(s.id,100)&&textOk(s.name,300)&&s.name.trim()&&cats.includes(s.category)&&textOk(s.description)&&int(s.price)&&Array.isArray(s.options)&&s.options.every(option))||!input.quotes.every(q=>quote(q))||!quote(input.draft,true)||!textOk(input.settings.name,300)||!textOk(input.settings.details)||numPct(input.settings.defaultVat)===null||typeof input.settings.defaultVat!=='number')throw Error('Dati del backup non validi.');
+ if(!input.services.every(s=>s&&textOk(s.id,100)&&textOk(s.name,300)&&s.name.trim()&&cats.includes(s.category)&&textOk(s.description)&&int(s.price)&&Array.isArray(s.options)&&s.options.every(option)&&(s.archived===undefined||typeof s.archived==='boolean')&&(s.catalogArchivalOptOut===undefined||typeof s.catalogArchivalOptOut==='boolean'))||!input.quotes.every(q=>quote(q))||!quote(input.draft,true)||!textOk(input.settings.name,300)||!textOk(input.settings.details)||numPct(input.settings.defaultVat)===null||typeof input.settings.defaultVat!=='number')throw Error('Dati del backup non validi.');
  if(new Set(input.services.map(s=>s.id)).size!==input.services.length||new Set(input.quotes.map(q=>q.id)).size!==input.quotes.length)throw Error('Identificativi duplicati nel backup.');
  return clone(input);
 }
@@ -49,7 +51,7 @@ function renderQuote(){
  <div class="grid"><div>
  <section class="card"><div class="cardhead"><h2><span class="num">01</span> Cliente</h2><span class="pill">Bozza</span></div><div class="split">${field('Nome o azienda','client',q.client,'text','data-draft autocomplete="organization" placeholder="Es. Studio Rossi" maxlength="300"')}${field('Data','date',q.date,'date','data-draft required')}</div>${field('Email (facoltativa)','email',q.email,'email','data-draft placeholder="cliente@email.it"')}${field('Titolo lavoro','project',q.project,'text','data-draft placeholder="Es. Identità visiva" maxlength="300"')}</section>
  <section class="card"><div class="cardhead"><h2><span class="num">02</span> Servizi</h2>${btn('pick','＋ Aggiungi','secondary')}</div>
- ${q.lines.length?q.lines.map((l,i)=>`<div class="line"><div class="row"><button class="service-row" data-action="edit-line" data-id="${h(l.id)}">${categoryIcon(l.category)}<div class="body"><h3>${h(l.name)}</h3><div class="line-sub">${l.qty} × ${money(l.price)}${l.options.length?' · '+l.options.map(o=>h(o.name)).join(', '):''}</div></div><div class="money">${money(lineValue(l))}</div></button><button type="button" class="subtle" aria-label="Rimuovi ${h(l.name)}" data-action="remove-line" data-id="${h(l.id)}">✕</button></div></div>`).join(''):empty('▤','Nessun servizio aggiunto','Seleziona un servizio dal listino oppure inserisci una voce libera.',btn('pick','Scegli servizio','primary'))}
+ ${q.lines.length?q.lines.map((l,i)=>`<div class="line"><div class="row"><button class="service-row" data-action="edit-line" data-id="${h(l.id)}">${categoryIcon(l.category)}<div class="body"><h3>${h(l.name)}</h3><div class="line-sub">${l.qty} × ${money(l.price)}${l.options.length?' · '+l.options.map(o=>h(optionSummary(o))).join(', '):''}</div></div><div class="money">${money(lineValue(l))}</div></button><button type="button" class="subtle" aria-label="Rimuovi ${h(l.name)}" data-action="remove-line" data-id="${h(l.id)}">✕</button></div></div>`).join(''):empty('▤','Nessun servizio aggiunto','Seleziona un servizio dal listino oppure inserisci una voce libera.',btn('pick','Scegli servizio','primary'))}
  <div class="actions">${btn('custom','＋ Voce libera','outline')}</div></section>
  <section class="card"><div class="cardhead"><h2><span class="num">03</span> Condizioni</h2></div><div class="split">${field('Sconto %','discount',q.discount,'number','data-draft inputmode="decimal" min="0" max="100" step="0.01"')}${field('IVA %','vat',q.vat,'number','data-draft inputmode="decimal" min="0" max="100" step="0.01"')}</div>${field('Validità (facoltativa)','validity',q.validity,'text','data-draft placeholder="Es. 30 giorni"')}${area('Note e condizioni','notes',q.notes,'data-draft placeholder="Tempi, consegna, pagamento..."')}<p class="footnote">Sconto e IVA sono configurabili. Verifica le aliquote e le condizioni applicabili prima di inviare.</p></section>
  </div><aside><section class="card"><div class="cardhead"><h2>Riepilogo</h2><span class="pill green">€ EUR</span></div><div id="totalBox" class="total-table">${renderTotals(t)}</div><div class="sticky-actions">${btn('save-quote','Salva','secondary')}${btn('pdf','PDF / Condividi','primary')}</div><p class="footnote">Il preventivo e il listino restano su questo dispositivo. Fai periodicamente un backup.</p></section></aside></div>`;
@@ -73,7 +75,7 @@ const foldText=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').
 const browse={catalog:{category:'Tutti',query:'',sort:'group'},picker:{category:'Tutti',query:'',sort:'group'}};
 const sortOptions=[['group','Per categoria'],['name','Nome A–Z'],['name-down','Nome Z–A'],['price-up','Prezzo crescente'],['price-down','Prezzo decrescente']];
 function visibleServices(view,source=state.services){
- const query=foldText(view.query);const found=source.filter(s=>(view.category==='Tutti'||s.category===view.category)&&(!query||foldText(`${s.name} ${s.category}`).includes(query)));
+ const query=foldText(view.query);const found=source.filter(s=>!s.archived&&(view.category==='Tutti'||s.category===view.category)&&(!query||foldText(`${s.name} ${s.category}`).includes(query)));
  const byName=(a,b)=>a.name.localeCompare(b.name,'it',{sensitivity:'base'})||a.id.localeCompare(b.id);
  if(view.sort==='price-up')found.sort((a,b)=>a.price-b.price||byName(a,b));else if(view.sort==='price-down')found.sort((a,b)=>b.price-a.price||byName(a,b));else if(view.sort==='name-down')found.sort((a,b)=>-byName(a,b));else if(view.sort==='group')found.sort((a,b)=>cats.indexOf(a.category)-cats.indexOf(b.category)||byName(a,b));else found.sort(byName);
  return found;
@@ -81,7 +83,7 @@ function visibleServices(view,source=state.services){
 function serviceRow(s,kind){const meta=`${h(s.category)} · ${supplementLabel(s.options.length)}`;const action=kind==='picker'?'select-service':'edit-service';return `<button type="button" class="service-row browser-service cat-${categoryClass(s.category)}" data-action="${action}" data-id="${h(s.id)}" aria-label="${h(s.name+' · '+money(s.price))}">${categoryIcon(s.category)}<div class="body"><h3>${h(s.name)}</h3><p>${meta}</p></div><strong class="money">${money(s.price)}</strong></button>`;}
 function serviceResult(s,kind){return kind==='picker'?serviceRow(s,kind):`<article class="card browser-card">${serviceRow(s,kind)}${s.description?`<p class="line-sub service-description">${h(s.description)}</p>`:''}</article>`}
 function browserResults(kind,list,view){
- if(!list.length)return `<section class="card browser-empty">${empty('▦',state.services.length?'Nessun servizio trovato':'Listino vuoto',state.services.length?'Prova un’altra ricerca o categoria.':'Crea un servizio per riutilizzarlo nei preventivi.',state.services.length?'':btn('new-service','Crea servizio','primary'))}</section>`;
+ if(!list.length)return `<section class="card browser-empty">${empty('▦',state.services.some(s=>!s.archived)?'Nessun servizio trovato':'Listino vuoto',state.services.some(s=>!s.archived)?'Prova un’altra ricerca o categoria.':'Crea un servizio per riutilizzarlo nei preventivi.',state.services.some(s=>!s.archived)?'':btn('new-service','Crea servizio','primary'))}</section>`;
  if(view.sort!=='group')return `<div class="browser-list ${kind==='catalog'?'catalog-grid':''}">${list.map(s=>serviceResult(s,kind)).join('')}</div>`;
  return cats.filter(c=>list.some(s=>s.category===c)).map(c=>{const group=list.filter(s=>s.category===c);return `<section class="service-group cat-${categoryClass(c)}"><div class="group-head"><span class="group-label">${categoryIcon(c)}<h3>${h(c)}</h3></span><span class="group-count">${serviceLabel(group.length)}</span></div><div class="browser-list ${kind==='catalog'?'catalog-grid':''}">${group.map(s=>serviceResult(s,kind)).join('')}</div></section>`}).join('');
 }
@@ -89,8 +91,9 @@ function browserTools(kind,view,found){return `<div class="browser-tools ${kind=
 function renderBrowser(kind){const view=browse[kind],found=visibleServices(view);return browserTools(kind,view,found)+`<div id="${kind}Results" class="browser-results">${browserResults(kind,found,view)}</div>`;}
 function updateBrowser(kind){const view=browse[kind],found=visibleServices(view);const result=$('#'+kind+'Results'),count=$('#'+kind+'Count');if(result)result.innerHTML=browserResults(kind,found,view);if(count)count.textContent=serviceLabel(found.length);document.querySelectorAll(`[data-action="browse-category"][data-browser="${kind}"]`).forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===view.category)));}
 function renderCatalog(){
+ const active=state.services.filter(s=>!s.archived), archived=state.services.filter(s=>s.archived), extraCount=active.reduce((a,x)=>a+x.options.length,0);
  return header('CONFIGURATORE','Listino','Organizza i tuoi servizi, prezzi e supplementi.',btn('new-service','＋ Servizio','primary'))+
- `<div class="hero"><div class="eyebrow">IL TUO CATALOGO</div><strong>${state.services.length} <span style="font-size:1.2rem;letter-spacing:0">${state.services.length===1?'servizio':'servizi'}</span></strong><div class="subrow"><span>${supplementLabel(state.services.reduce((s,x)=>s+x.options.length,0))} configurat${state.services.reduce((s,x)=>s+x.options.length,0)===1?'o':'i'}</span><span class="accent">PREZZI NETTI</span></div></div>`+renderBrowser('catalog');
+ `<div class="hero"><div class="eyebrow">IL TUO CATALOGO</div><strong>${active.length} <span style="font-size:1.2rem;letter-spacing:0">${active.length===1?'servizio':'servizi'}</span></strong><div class="subrow"><span>${supplementLabel(extraCount)} configurat${extraCount===1?'o':'i'}</span><span class="accent">PREZZI NETTI</span></div></div>`+renderBrowser('catalog')+(archived.length?`<details class="card archived-catalog"><summary>Servizi accorpati / archiviati (${archived.length})</summary><p class="footnote">Sono conservati nell’archivio. I preventivi precedenti mantengono le loro voci.</p>${archived.map(s=>`<div class="archived-row"><div><strong>${h(s.name)}</strong><div class="line-sub">${money(s.price)}</div></div>${btn('restore-service','Ripristina','outline',`data-id="${h(s.id)}"`)}</div>`).join('')}</details>`:'');
 }
 function renderHistory(){
  const found=state.quotes.filter(q=>`${q.client} ${q.project} ${q.number}`.toLowerCase().includes(historySearch.toLowerCase())).slice().sort((a,b)=>b.date.localeCompare(a.date)||b.number.localeCompare(a.number));
@@ -106,24 +109,33 @@ function showService(s){
  let editing=s?clone(s):{id:id(),name:'',category:'Grafica',price:0,description:'',options:[]};
  show(s?'Modifica servizio':'Nuovo servizio',`<form id="serviceForm" data-id="${h(editing.id)}">${field('Nome servizio','name',editing.name,'text','required maxlength="300" placeholder="Es. Progettazione logo"')}
  <label class="field">Categoria<select name="category">${cats.map(c=>`<option ${c===editing.category?'selected':''}>${h(c)}</option>`).join('')}</select></label>${field('Prezzo base netto (€)','price',s?inputEuro(editing.price):'','text','required inputmode="decimal" placeholder="0,00"')}${area('Descrizione','description',editing.description,'placeholder="Cosa comprende il servizio"')}
- <div class="cardhead"><h2>Supplementi</h2>${btn('add-option','＋ Opzione','secondary')}</div><div id="optionRows">${editing.options.map(optionRow).join('')}</div><p class="footnote">I supplementi sono facoltativi e si sommano al prezzo base.</p><div id="serviceError" class="notice error" hidden></div><div class="actions"><button type="submit" class="btn primary">Salva servizio</button>${s?btn('delete-service','Elimina','danger',`data-id="${h(s.id)}"`):''}</div></form>`);
+ <div class="cardhead"><h2>Supplementi</h2>${btn('add-option','＋ Opzione','secondary')}</div><div id="optionRows">${editing.options.map(optionRow).join('')}</div><p class="footnote">I supplementi si sommano al prezzo base per unità di servizio. Attiva “Quantità modificabile” per extra ripetibili, ad esempio pagine o slide aggiuntive.</p><div id="serviceError" class="notice error" hidden></div><div class="actions"><button type="submit" class="btn primary">Salva servizio</button>${s?btn('delete-service','Elimina','danger',`data-id="${h(s.id)}"`):''}</div></form>`);
 }
-function optionRow(o={id:id(),name:'',price:0}){return `<div class="option-edit" data-opt-id="${h(o.id)}">${field('Nome','optionName',o.name,'text','required maxlength="300" placeholder="Es. Urgenza"')}${field('€ netto','optionPrice',inputEuro(o.price),'text','required inputmode="decimal"')}<button type="button" aria-label="Elimina supplemento" data-action="remove-option">×</button></div>`}
+function optionRow(o={id:id(),name:'',price:0}){return `<div class="option-edit" data-opt-id="${h(o.id)}">${field('Nome','optionName',o.name,'text','required maxlength="300" placeholder="Es. Slide aggiuntiva"')}${field('€ netto','optionPrice',inputEuro(o.price),'text','required inputmode="decimal"')}<button type="button" aria-label="Elimina supplemento" data-action="remove-option">×</button><label class="option-repeat"><input type="checkbox" name="optionRepeatable" ${o.repeatable?'checked':''}>Quantità modificabile <span>€/unità</span></label></div>`}
 function chooseService(){
  show('Aggiungi servizio',renderBrowser('picker')+`<div class="picker-custom">${btn('custom','＋ Voce libera','outline full')}</div>`);
 }
+function quoteOptionRow(o,existing){
+ const selected=existing?.options.find(x=>x.id===o.id),qty=selected?optionQty(selected):0;
+ const extra=`data-id="${h(o.id)}" data-name="${h(o.name)}" data-price="${o.price}"`;
+ if(o.repeatable||qty>1)return `<div class="qty-option" data-option-step><div class="qty-info"><span>${h(o.name)}</span><strong>+ ${money(o.price)} <small>/ unità</small></strong></div><div class="quantity-stepper"><button type="button" data-action="opt-step" data-delta="-1" aria-label="Riduci ${h(o.name)}">−</button><input type="number" name="optQty" value="${qty}" min="0" max="9999" step="1" inputmode="numeric" ${extra} aria-label="Quantità ${h(o.name)}"><button type="button" data-action="opt-step" data-delta="1" aria-label="Aumenta ${h(o.name)}">+</button></div></div>`;
+ return `<label class="check"><input type="checkbox" name="opt" ${extra} ${selected?'checked':''}><span>${h(o.name)}</span><strong class="money">+ ${money(o.price)}</strong></label>`;
+}
 function showLine(service,existing){
  const s=service||{id:'',name:existing?.name||'',category:existing?.category||'Altro',description:existing?.description||'',price:existing?.price||0,options:existing?.options||[]},l=existing||{id:id(),serviceId:s.id,name:s.name,category:s.category,description:s.description,price:s.price,qty:1,options:[]};
- // Existing quote lines have independent snapshots; retain historical selected options even if the catalog changes.
+ // Historical line snapshots win over later catalog changes, including price and option quantity.
  const opts=existing?Array.from(new Map([...s.options,...existing.options].map(o=>[o.id,o])).values()):s.options;
- show(existing?'Modifica voce':s.id?'Configura servizio':'Voce libera',`<form id="lineForm" data-id="${h(l.id)}" data-service-id="${h(l.serviceId||'')}" data-category="${h(l.category)}">${field('Descrizione voce','name',l.name,'text','required maxlength="300"')}${area('Dettaglio (facoltativo)','description',l.description)}<div class="split">${field('Prezzo netto unitario (€)','price',inputEuro(l.price),'text','required inputmode="decimal"')}${field('Quantità','qty',l.qty,'number','required min="1" max="9999" step="1" inputmode="numeric"')}</div>
- ${opts.length?`<div class="cardhead"><h2>Supplementi per unità</h2></div>${opts.map(o=>`<label class="check"><input type="checkbox" name="opt" data-id="${h(o.id)}" data-name="${h(o.name)}" data-price="${o.price}" ${l.options.some(a=>a.id===o.id)?'checked':''}><span>${h(o.name)}</span><strong class="money">+ ${money(o.price)}</strong></label>`).join('')}`:''}
+ show(existing?'Modifica voce':s.id?'Configura servizio':'Voce libera',`<form id="lineForm" data-id="${h(l.id)}" data-service-id="${h(l.serviceId||'')}" data-category="${h(l.category)}">${field('Descrizione voce','name',l.name,'text','required maxlength="300"')}${area('Dettaglio (facoltativo)','description',l.description)}<div class="split">${field('Prezzo netto unitario (€)','price',inputEuro(l.price),'text','required inputmode="decimal"')}${field('Quantità servizio','qty',l.qty,'number','required min="1" max="9999" step="1" inputmode="numeric"')}</div>
+ ${opts.length?`<div class="cardhead"><h2>Supplementi per unità</h2></div><p class="footnote qty-explainer">Quantità 0 = escluso. Gli extra selezionati si applicano a ciascuna unità del servizio.</p>${opts.map(o=>quoteOptionRow(o,l)).join('')}`:''}
  <div class="notice" id="linePreview">Importo: ${money(lineValue(l))}</div><div id="lineError" class="notice error" hidden></div><button class="btn primary full" type="submit">${existing?'Applica modifiche':'Aggiungi al preventivo'}</button></form>`);
 }
 function lineFromForm(f){
  const fd=new FormData(f), name=String(fd.get('name')||'').trim(), price=valPrice(fd.get('price')),qty=Number(fd.get('qty'));
  if(!name||price===null||!int(qty,9999)||qty<1) return null;
- return {id:f.dataset.id,serviceId:f.dataset.serviceId||'',name,category:f.dataset.category,description:String(fd.get('description')||''),price,qty,options:[...f.querySelectorAll('[name=opt]:checked')].map(e=>({id:e.dataset.id,name:e.dataset.name,price:Number(e.dataset.price)}))};
+ const options=[...f.querySelectorAll('[name=opt]:checked')].map(e=>({id:e.dataset.id,name:e.dataset.name,price:Number(e.dataset.price),qty:1}));
+ for(const e of f.querySelectorAll('[name=optQty]')){const count=e.value.trim()===''?NaN:Number(e.value);if(!int(count,9999))return null;if(count)options.push({id:e.dataset.id,name:e.dataset.name,price:Number(e.dataset.price),qty:count,repeatable:true})}
+ const l={id:f.dataset.id,serviceId:f.dataset.serviceId||'',name,category:f.dataset.category,description:String(fd.get('description')||''),price,qty,options};
+ return Number.isSafeInteger(lineValue(l))?l:null;
 }
 function saveQuote(){
  const q=state.draft;
@@ -138,8 +150,8 @@ function saveQuote(){
  if(!persist())return false;
  render();notify('Preventivo '+q.number+' salvato.');return true
 }
-function showSaved(q){const t=totals(q);show(`Preventivo ${q.number}`,`<div class="hero"><div class="eyebrow">${h(dateLabel(q.date))} · ${h(q.client)}</div><strong>${money(t.total)}</strong><div class="subrow"><span>${h(q.project||'Preventivo')}</span><span>${q.lines.length} voci</span></div></div><div class="total-table">${q.lines.map(l=>`<div class="line row"><div><strong>${h(l.name)}</strong><div class="small">${l.qty} × ${money(l.price)}${l.options.length?' · '+h(l.options.map(o=>o.name).join(', ')):''}</div></div><strong>${money(lineValue(l))}</strong></div>`).join('')}${renderTotals(t)}</div><div class="actions">${btn('edit-quote','Modifica','secondary',`data-id="${h(q.id)}"`)}${btn('saved-pdf','PDF / Condividi','primary',`data-id="${h(q.id)}"`)}</div><div class="actions">${btn('copy-quote','Duplica','outline',`data-id="${h(q.id)}"`)}${btn('delete-quote','Elimina','danger',`data-id="${h(q.id)}"`)}</div>`)}
-function showSettings(){show('Impostazioni',`<form id="settingsForm">${field('Il tuo nome o studio','name',state.settings.name,'text','maxlength="300" placeholder="Intestazione PDF"')}${area('Recapiti e dati di fatturazione','details',state.settings.details,'placeholder="Indirizzo, email, P. IVA..."')}${field('IVA predefinita (%)','defaultVat',state.settings.defaultVat,'number','min="0" max="100" step="0.01"')}<button class="btn primary full" type="submit">Salva impostazioni</button></form><div class="settings-block" style="margin-top:22px"><h2>Backup locale</h2><p class="small" style="margin:8px 0">Il sito non invia il listino o i preventivi a server esterni. Esporta un backup per sicurezza o per trasferire i dati. Un file di listino contrassegnato aggiunge solo servizi mancanti; un backup completo ripristina tutto l’archivio.</p><div class="actions">${btn('backup','Esporta JSON','secondary')}${btn('restore','Importa JSON','outline')}</div></div><div class="settings-block"><h2>Installazione iPhone</h2><p class="small">Da Safari, apri Condividi e scegli “Aggiungi alla schermata Home”. I dati sono separati per browser e dispositivo: usa il backup per trasferirli.</p></div>`) }
+function showSaved(q){const t=totals(q);show(`Preventivo ${q.number}`,`<div class="hero"><div class="eyebrow">${h(dateLabel(q.date))} · ${h(q.client)}</div><strong>${money(t.total)}</strong><div class="subrow"><span>${h(q.project||'Preventivo')}</span><span>${q.lines.length} voci</span></div></div><div class="total-table">${q.lines.map(l=>`<div class="line row"><div><strong>${h(l.name)}</strong><div class="small">${l.qty} × ${money(l.price)}${l.options.length?' · '+h(l.options.map(optionSummary).join(', ')):''}</div></div><strong>${money(lineValue(l))}</strong></div>`).join('')}${renderTotals(t)}</div><div class="actions">${btn('edit-quote','Modifica','secondary',`data-id="${h(q.id)}"`)}${btn('saved-pdf','PDF / Condividi','primary',`data-id="${h(q.id)}"`)}</div><div class="actions">${btn('copy-quote','Duplica','outline',`data-id="${h(q.id)}"`)}${btn('delete-quote','Elimina','danger',`data-id="${h(q.id)}"`)}</div>`)}
+function showSettings(){show('Impostazioni',`<form id="settingsForm">${field('Il tuo nome o studio','name',state.settings.name,'text','maxlength="300" placeholder="Intestazione PDF"')}${area('Recapiti e dati di fatturazione','details',state.settings.details,'placeholder="Indirizzo, email, P. IVA..."')}${field('IVA predefinita (%)','defaultVat',state.settings.defaultVat,'number','min="0" max="100" step="0.01"')}<button class="btn primary full" type="submit">Salva impostazioni</button></form><div class="settings-block" style="margin-top:22px"><h2>Backup locale</h2><p class="small" style="margin:8px 0">Il sito non invia il listino o i preventivi a server esterni. Esporta un backup per sicurezza o per trasferire i dati. Un file listino aggiunge servizi mancanti; una revisione verificata può aggiornare solo le voci originali non modificate, preservando archivio e prezzi personalizzati. Un backup completo ripristina tutto l’archivio.</p><div class="actions">${btn('backup','Esporta JSON','secondary')}${btn('restore','Importa JSON','outline')}</div></div><div class="settings-block"><h2>Installazione iPhone</h2><p class="small">Da Safari, apri Condividi e scegli “Aggiungi alla schermata Home”. I dati sono separati per browser e dispositivo: usa il backup per trasferirli.</p></div>`) }
 function navigate(to){tab=to;close();render();window.scrollTo(0,0)}
 function discardAllowed(){return !hasDraft()||confirm('Sostituire la bozza aperta? I preventivi già salvati resteranno nello storico.')}
 function get(id){return state.services.find(s=>s.id===id)}
@@ -154,13 +166,45 @@ function planCatalogMerge(existing, importedServices){
  const next=clone(existing);next.services.push(...added);
  return {next:validate(next),added:added.length,skipped:importedServices.length-added.length};
 }
+function serviceSignature(s){return JSON.stringify([s.id,s.name,s.category,s.price,s.description,s.options.map(o=>[o.id,o.name,o.price,o.repeatable===true,o.qty??null])]);}
+function planCatalogUpgrade(existing,imported){
+ const m=imported.catalogMigration;
+ if(!m||m.version!==2||!Array.isArray(m.originals)||!Array.isArray(m.archive))throw Error('Formato aggiornamento listino non valido.');
+ const originals=validate({...blank(),services:m.originals}).services;
+ const base=new Map(originals.map(x=>[x.id,x])), incoming=new Map(imported.services.map(x=>[x.id,x]));
+ if(m.archive.some(a=>!a||!base.has(a.id)||incoming.has(a.id)||!incoming.has(a.replacementId)))throw Error('Riferimenti di migrazione non validi.');
+ const next=clone(existing), byId=new Map(next.services.map(x=>[x.id,x])), names=new Set(next.services.map(catalogKey));
+ let added=0,updated=0,archived=0,unchanged=0,customized=0;
+ for(const row of imported.services){
+  const prior=byId.get(row.id);
+  if(prior){
+   if(serviceSignature(prior)===serviceSignature(row)){unchanged++;continue}
+   const expected=base.get(row.id);
+   if(!expected||prior.archived||prior.catalogArchivalOptOut||serviceSignature(prior)!==serviceSignature(expected)){customized++;continue}
+   const replacement=clone(row),i=next.services.findIndex(s=>s.id===row.id);next.services[i]=replacement;byId.set(row.id,replacement);names.delete(catalogKey(prior));names.add(catalogKey(row));updated++;
+  }else if(names.has(catalogKey(row))){customized++}
+  else{const replacement=clone(row);next.services.push(replacement);byId.set(row.id,replacement);names.add(catalogKey(row));added++}
+ }
+ for(const entry of m.archive){
+  const prior=byId.get(entry.id),replacement=byId.get(entry.replacementId);
+  if(!prior)continue;
+  if(prior.archived){unchanged++;continue}
+  if(prior.catalogArchivalOptOut||serviceSignature(prior)!==serviceSignature(base.get(entry.id))||!replacement||serviceSignature(replacement)!==serviceSignature(incoming.get(entry.replacementId))){customized++;continue}
+  prior.archived=true;archived++;
+ }
+ return {next:validate(next),added,updated,archived,customized,unchanged};
+}
 function addCatalog(imported){
  if(storageError)throw Error('Archivio locale non leggibile. Esporta o ripristina un backup prima di importare il listino.');
- const plan=planCatalogMerge(state,imported.services);
- if(!plan.added){notify('Listino già presente: nessuna modifica.');return false}
- if(!confirm(`Aggiungere ${plan.added} servizi al listino? ${plan.skipped} già presenti saranno ignorati. Preventivi, bozza, prezzi esistenti, storico e impostazioni restano invariati.`))return false;
- const old=state;state=plan.next;if(!persist()){state=old;return false}close();render();notify(`Aggiunti ${plan.added} servizi al listino. ${plan.skipped} già presenti.`);return true;
+ const upgrade=!!imported.catalogMigration;const plan=upgrade?planCatalogUpgrade(state,imported):planCatalogMerge(state,imported.services);
+ const changes=plan.added+(plan.updated||0)+(plan.archived||0);
+ if(!changes){notify(upgrade?`Listino aggiornato o personalizzato: nessuna modifica. ${plan.customized} voci personalizzate mantenute.`:'Listino già presente: nessuna modifica.');return false}
+ const message=upgrade?`Aggiornare il listino? ${plan.added} nuovi servizi, ${plan.updated} voci originali aggiornate, ${plan.archived} accorpate in archivio ripristinabile. ${plan.customized} voci personalizzate saranno mantenute. Storico, bozza, numerazione e impostazioni restano invariati.`:`Aggiungere ${plan.added} servizi al listino? ${plan.skipped} già presenti saranno ignorati. Preventivi, bozza, prezzi esistenti, storico e impostazioni restano invariati.`;
+ if(!confirm(message))return false;
+ const old=state;state=plan.next;if(!persist()){state=old;return false}close();render();notify(upgrade?`Listino aggiornato: ${plan.added} nuovi, ${plan.updated} aggiornati, ${plan.archived} archiviati.`:`Aggiunti ${plan.added} servizi al listino. ${plan.skipped} già presenti.`);return true;
 }
+function restoreArchived(id){const service=state.services.find(s=>s.id===id&&s.archived);if(!service)return;const old=clone(state);service.archived=false;service.catalogArchivalOptOut=true;if(!persist()){state=old;return}render();notify('Servizio ripristinato nel listino.');}
+
 $('#backupInput').addEventListener('change',async e=>{
  const file=e.target.files[0];e.target.value='';if(!file)return;
  try{
@@ -183,7 +227,7 @@ function pdfBlob(q){
  function ensure(n){if(y-n<70){finish();start();put('CONTINUA',42,y,9,true,'0.56 0.31 0.0');y-=23}}
  function para(text,x=42,max=85,size=10,bold=false){for(const line of wrap(text,max)){ensure(15);put(line,x,y,size,bold);y-=15}}
  start();const provider=q.provider||state.settings;para(provider.name||'Preventivo',42,60,15,true);if(provider.details)para(provider.details,42,84,10);y-=10;rule(y);y-=20;put('CLIENTE',42,y,9,true,'0.56 0.31 0.0');y-=17;para(q.client,42,74,14,true);if(q.email)para(q.email);if(q.project){y-=5;para(q.project,42,74,13,true)}y-=8;
- for(const l of q.lines){ensure(45);rule(y);y-=18;para(l.name,42,76,12,true);para(`${l.qty} x ${money(l.price)}   |   Totale voce: ${money(lineValue(l))}`,42,82,10);if(l.description)para(l.description,52,81,10);for(const o of l.options)para(`+ ${o.name}: ${money(o.price)} / unità`,52,81,10);y-=8}
+ for(const l of q.lines){ensure(45);rule(y);y-=18;para(l.name,42,76,12,true);para(`${l.qty} x ${money(l.price)}   |   Totale voce: ${money(lineValue(l))}`,42,82,10);if(l.description)para(l.description,52,81,10);for(const o of l.options)para(`+ ${optionQty(o)} x ${o.name}: ${money(o.price)} cad. / unita servizio`,52,81,10);y-=8}
  ensure(127);rule(y);y-=20;for(const [label,v] of [['Subtotale',t.sub],['Sconto',-t.discount],['Imponibile',t.net],[`IVA (${q.vat}%)`,t.tax]]){put(label,325,y,11);put(money(v),458,y,11,true);y-=20}
  commands.push(`0.996 0.631 0.039 rg 305 ${y-11} 248 30 re f`);put('TOTALE',315,y,12,true,'0.051 0.055 0.075');put(money(t.total),449,y,12,true,'0.051 0.055 0.075');y-=34;if(q.validity){ensure(25);para('Validità: '+q.validity,42,85,10,true)}if(q.notes){ensure(35);para('NOTE E CONDIZIONI',42,75,10,true);para(q.notes)}finish();
  const arr=[null,'<< /Type /Catalog /Pages 2 0 R >>','', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];
@@ -194,14 +238,14 @@ function pdfBlob(q){
 async function sharePdf(q){const blob=pdfBlob(q),name=`Preventivo-${q.number||'bozza'}.pdf`,file=new File([blob],name,{type:'application/pdf'});try{if(navigator.canShare?.({files:[file]})&&navigator.share){await navigator.share({files:[file],title:`Preventivo ${q.number}`});return}}catch(e){if(e.name==='AbortError')return}download(blob,name);notify('PDF pronto.')}
 function error(form,id,msg){const e=form.querySelector('#'+id);e.hidden=false;e.textContent=msg}
 document.addEventListener('submit',e=>{const f=e.target;if(!['serviceForm','lineForm','settingsForm'].includes(f.id))return;e.preventDefault();const fd=new FormData(f);
- if(f.id==='serviceForm'){const name=String(fd.get('name')||'').trim(),price=valPrice(fd.get('price')),options=[...f.querySelectorAll('[data-opt-id]')].map(row=>({id:row.dataset.optId,name:row.querySelector('[name=optionName]').value.trim(),price:valPrice(row.querySelector('[name=optionPrice]').value)}));if(!name||price===null||options.some(o=>!o.name||o.price===null)){error(f,'serviceError','Inserisci nomi e importi validi (massimo due decimali).');return}const s={id:f.dataset.id,name,category:String(fd.get('category')),price,description:String(fd.get('description')||''),options},i=state.services.findIndex(a=>a.id===s.id);if(i>=0)state.services[i]=s;else state.services.push(s);persist();close();render();notify('Servizio salvato.')}
- if(f.id==='lineForm'){const l=lineFromForm(f);if(!l){error(f,'lineError','Controlla nome, importo e quantità.');return}const i=state.draft.lines.findIndex(x=>x.id===l.id);if(i>=0)state.draft.lines[i]=l;else state.draft.lines.push(l);persist();navigate('quote');notify('Voce aggiunta al preventivo.')}
+ if(f.id==='serviceForm'){const name=String(fd.get('name')||'').trim(),price=valPrice(fd.get('price')),options=[...f.querySelectorAll('[data-opt-id]')].map(row=>({id:row.dataset.optId,name:row.querySelector('[name=optionName]').value.trim(),price:valPrice(row.querySelector('[name=optionPrice]').value),...(row.querySelector('[name=optionRepeatable]').checked?{repeatable:true}:{})}));if(!name||price===null||options.some(o=>!o.name||o.price===null)){error(f,'serviceError','Inserisci nomi e importi validi (massimo due decimali).');return}const s={id:f.dataset.id,name,category:String(fd.get('category')),price,description:String(fd.get('description')||''),options},i=state.services.findIndex(a=>a.id===s.id);if(i>=0){if(state.services[i].catalogArchivalOptOut)s.catalogArchivalOptOut=true;if(state.services[i].archived)s.archived=true;state.services[i]=s}else state.services.push(s);persist();close();render();notify('Servizio salvato.')}
+ if(f.id==='lineForm'){const l=lineFromForm(f);if(!l){error(f,'lineError','Controlla nome, importo e quantità intere dei servizi e supplementi.');return}const i=state.draft.lines.findIndex(x=>x.id===l.id);if(i>=0)state.draft.lines[i]=l;else state.draft.lines.push(l);persist();navigate('quote');notify('Voce aggiunta al preventivo.')}
  if(f.id==='settingsForm'){const v=numPct(fd.get('defaultVat'));if(v===null){notify('Aliquota non valida.');return}state.settings={name:String(fd.get('name')).trim(),details:String(fd.get('details')).trim(),defaultVat:v};persist();close();notify('Impostazioni salvate.')}
 });
 document.addEventListener('input',e=>{const el=e.target;if(el.matches('[data-draft]')){const k=el.name;if(k==='vat'||k==='discount'){const v=numPct(el.value);if(v===null){el.setCustomValidity('Inserisci un valore da 0 a 100.');return}el.setCustomValidity('');state.draft[k]=v;updateTotals()}else state.draft[k]=el.value;persist()}
  if(el.id==='catalogSearch'||el.id==='pickerSearch'){const kind=el.id==='catalogSearch'?'catalog':'picker';browse[kind].query=el.value;updateBrowser(kind)}
  if(el.id==='historySearch'){const pos=el.selectionStart;historySearch=el.value;render();const ne=$('#'+el.id);ne.focus();ne.setSelectionRange(pos,pos)}
- if(el.closest('#lineForm')){const l=lineFromForm(el.closest('#lineForm'));$('#linePreview').textContent=l?'Importo: '+money(lineValue(l)):'Compila prezzo e quantità validi.'}
+ if(el.closest('#lineForm')){const l=lineFromForm(el.closest('#lineForm'));$('#linePreview').textContent=l?'Importo: '+money(lineValue(l)):'Compila prezzo e quantità valide.'}
 });
 document.addEventListener('change',e=>{const el=e.target;if(el.id==='catalogSort'||el.id==='pickerSort'){const kind=el.id==='catalogSort'?'catalog':'picker';if(sortOptions.some(([v])=>v===el.value)){browse[kind].sort=el.value;updateBrowser(kind)}}});
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.tab){navigate(b.dataset.tab);return}const a=b.dataset.action,ref=b.dataset.id;if(!a)return;
@@ -212,6 +256,8 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  case 'edit-service':{const s=get(ref);if(s)showService(s);break}
  case 'add-option':$('#optionRows').insertAdjacentHTML('beforeend',optionRow());$('#optionRows [data-opt-id]:last-child input')?.focus();break;
  case 'remove-option':b.closest('[data-opt-id]')?.remove();break;
+ case 'opt-step':{const f=b.closest('#lineForm'),input=b.closest('[data-option-step]')?.querySelector('[name=optQty]');if(!input||!f)break;const n=Number(input.value),delta=Number(b.dataset.delta);input.value=String(Math.max(0,Math.min(9999,(int(n,9999)?n:0)+delta)));const l=lineFromForm(f);$('#linePreview').textContent=l?'Importo: '+money(lineValue(l)):'Compila prezzo e quantità valide.';break;}
+ case 'restore-service':restoreArchived(ref);break;
  case 'delete-service':if(confirm('Eliminare il servizio dal listino? I preventivi salvati conservano le voci originali.')){state.services=state.services.filter(s=>s.id!==ref);persist();close();render();notify('Servizio eliminato.')}break;
  case 'pick':chooseService();break;
  case 'select-service':{const s=get(ref);if(s)showLine(s);break}
