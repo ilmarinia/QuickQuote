@@ -24,8 +24,8 @@ function validate(input){
  if(input.services.length>5000||input.quotes.length>10000)throw Error('Backup troppo grande.');
  const option=o=>o&&textOk(o.id,100)&&textOk(o.name,300)&&o.name.trim()&&int(o.price)&&(o.repeatable===undefined||typeof o.repeatable==='boolean')&&(o.qty===undefined||(int(o.qty,9999)&&o.qty>0));
  const line=l=>l&&textOk(l.id,100)&&textOk(l.serviceId,100)&&textOk(l.name,300)&&l.name.trim()&&textOk(l.category,100)&&textOk(l.description)&&int(l.price)&&int(l.qty,9999)&&l.qty>0&&Array.isArray(l.options)&&l.options.every(option)&&(!l.options.some(o=>o.qty!==undefined)||Number.isSafeInteger(lineValue(l)));
- const quote=(q,isDraft=false)=>q&&['id','number','date','client','email','project','notes','validity'].every(k=>textOk(q[k]))&&(isDraft&&q.date===''||/^\d{4}-\d\d-\d\d$/.test(q.date))&&numPct(q.discount)!==null&&typeof q.discount==='number'&&numPct(q.vat)!==null&&typeof q.vat==='number'&&Array.isArray(q.lines)&&q.lines.every(line)&&(!q.provider||(textOk(q.provider.name,300)&&textOk(q.provider.details)));
- if(!input.services.every(s=>s&&textOk(s.id,100)&&textOk(s.name,300)&&s.name.trim()&&cats.includes(s.category)&&textOk(s.description)&&int(s.price)&&Array.isArray(s.options)&&s.options.every(option)&&(s.archived===undefined||typeof s.archived==='boolean')&&(s.catalogArchivalOptOut===undefined||typeof s.catalogArchivalOptOut==='boolean'))||!input.quotes.every(q=>quote(q))||!quote(input.draft,true)||!textOk(input.settings.name,300)||!textOk(input.settings.details)||numPct(input.settings.defaultVat)===null||typeof input.settings.defaultVat!=='number')throw Error('Dati del backup non validi.');
+ const quote=(q,isDraft=false)=>q&&['id','number','date','client','email','project','notes','validity'].every(k=>textOk(q[k]))&&(isDraft&&q.date===''||/^\d{4}-\d\d-\d\d$/.test(q.date))&&numPct(q.discount)!==null&&typeof q.discount==='number'&&numPct(q.vat)!==null&&typeof q.vat==='number'&&Array.isArray(q.lines)&&q.lines.every(line)&&(!q.provider||(textOk(q.provider.name,300)&&textOk(q.provider.details)))&&(!q.pdfMeta||(['title','address','intro','investment','extras','terms'].every(k=>textOk(q.pdfMeta[k]))&&typeof q.pdfMeta.signature==='boolean'));
+ if(!input.services.every(s=>s&&textOk(s.id,100)&&textOk(s.name,300)&&s.name.trim()&&cats.includes(s.category)&&textOk(s.description)&&int(s.price)&&Array.isArray(s.options)&&s.options.every(option)&&(s.archived===undefined||typeof s.archived==='boolean')&&(s.catalogArchivalOptOut===undefined||typeof s.catalogArchivalOptOut==='boolean'))||!input.quotes.every(q=>quote(q))||!quote(input.draft,true)||input.settings.pdfTemplate&&(!['intro','investment','terms','validity','notes'].every(k=>textOk(input.settings.pdfTemplate[k]))||typeof input.settings.pdfTemplate.signature!=='boolean')||!textOk(input.settings.name,300)||!textOk(input.settings.details)||numPct(input.settings.defaultVat)===null||typeof input.settings.defaultVat!=='number')throw Error('Dati del backup non validi.');
  if(new Set(input.services.map(s=>s.id)).size!==input.services.length||new Set(input.quotes.map(q=>q.id)).size!==input.quotes.length)throw Error('Identificativi duplicati nel backup.');
  return clone(input);
 }
@@ -305,24 +305,85 @@ $('#backupInput').addEventListener('change',async e=>{
   const old=state,oldErr=storageError;state=imported;storageError=false;if(!persist()){state=old;storageError=oldErr;return}close();render();notify('Backup ripristinato.');
  }catch(err){notify(err.message||'Backup non valido.');}
 });
+function pdfOptions(q){
+ const o=q.pdfMeta||{}, template=state.settings.pdfTemplate||{};
+ return {title:o.title??q.project??'',address:o.address??'',intro:o.intro??template.intro??'',investment:o.investment??template.investment??'Totale preventivo',extras:o.extras??'',terms:o.terms??template.terms??'',signature:(o.signature??template.signature)!==false};
+}
+let pdfQuoteId='';
+function showPdfOptions(q){
+ pdfQuoteId=q.id;const o=pdfOptions(q);
+ show('Impaginazione PDF', '<div class="pdf-layout-intro"><div class="pdf-mini"><span class="pdf-mini-logo">marini</span><span class="pdf-mini-client">Spettabile<br>Cliente</span><strong>PROPOSTA ECONOMICA</strong><i></i><i></i><i></i><b>€</b><i></i><footer>Marini Alberto</footer></div><div><span class="pill">MODELLO STUDIO</span><h3>Il tuo preventivo, su carta.</h3><p class="small">Formato A4 bianco, logo, destinatario a destra, servizi e condizioni. Modifica i testi prima di esportare.</p></div></div>'+
+ '<form id="pdfOptionsForm"><div class="pdf-section"><h3>Intestazione</h3>'+field('Titolo della proposta','title',o.title,'text','maxlength="300" placeholder="Proposta di collaborazione"')+area('Indirizzo cliente (facoltativo)','address',o.address,'maxlength="500" placeholder="Via, CAP, città, provincia"')+area('Introduzione (facoltativa)','intro',o.intro,'maxlength="3000" placeholder="Di seguito la proposta economica…"')+'</div>'+
+ '<div class="pdf-section"><h3>Parte economica</h3>'+field('Dicitura dell’importo','investment',o.investment,'text','maxlength="100" placeholder="Investimento mensile"')+'<p class="small pdf-help">Le voci e gli importi inclusi provengono dal preventivo, senza modificare i calcoli.</p>'+area('Attività extra (facoltative)','extras',o.extras,'maxlength="10000" placeholder="VIDEO AGGIUNTIVO | € 350\\nDescrizione dell’attività…"')+'<p class="small pdf-help">Le attività extra qui descritte sono soltanto opzioni: non vengono sommate al totale.</p></div>'+
+ '<div class="pdf-section"><h3>Condizioni e accettazione</h3>'+field('Validità','validity',q.validity||(!q.pdfMeta?state.settings.pdfTemplate?.validity||'':''),'text','maxlength="300" placeholder="15 giorni"')+area('Note e condizioni','notes',q.notes||(!q.pdfMeta?state.settings.pdfTemplate?.notes||'':''),'maxlength="10000" placeholder="Consegna, pagamento, eventuali clausole…"')+area('Condizioni generali di contratto (pagina separata, facoltative)','terms',o.terms,'maxlength="10000" placeholder="1. Accettazione\\n…\\n\\n2. Pagamento\\n…"')+'<label class="check"><input type="checkbox" name="signature" '+(o.signature?'checked':'')+'><span>Spazio per la mia firma e per l’accettazione del cliente</span></label></div>'+
+ '<label class="check"><input type="checkbox" name="saveTemplate"><span>Ricorda introduzione, dicitura importo, validità, note e condizioni come modello per i prossimi PDF</span></label><div class="pdf-export-actions">'+btn('preview-pdf','Anteprima','outline')+btn('export-pdf','Condividi / Salva PDF','primary')+'</div></form>');
+}
+function collectPdfOptions(){
+ const f=$('#pdfOptionsForm');if(!f||!f.reportValidity())return null;
+ const q=getQuote(pdfQuoteId);if(!q)return null;const fd=new FormData(f);
+ const meta={};for(const k of ['title','address','intro','investment','extras','terms'])meta[k]=String(fd.get(k)||'').trim();
+ meta.signature=fd.get('signature')!==null;
+ const updated=clone(q);updated.pdfMeta=meta;updated.validity=String(fd.get('validity')||'').trim();updated.notes=String(fd.get('notes')||'').trim();
+ const next=state.quotes.findIndex(a=>a.id===q.id);const before=state.quotes[next],draftBefore=state.draft,settingsBefore=state.settings;state.quotes[next]=updated;if(state.draft.id===updated.id)state.draft=clone(updated);
+ if(fd.get('saveTemplate')!==null){state.settings={...state.settings,pdfTemplate:{intro:meta.intro,investment:meta.investment,terms:meta.terms,signature:meta.signature,validity:updated.validity,notes:updated.notes}};}if(!persist()){state.quotes[next]=before;state.draft=draftBefore;state.settings=settingsBefore;return null}render();return updated;
+}
+function previewPdf(q){
+ const url=URL.createObjectURL(pdfBlob(q));const w=window.open(url,'_blank');if(!w){download(pdfBlob(q),'Anteprima-'+q.number+'.pdf');}setTimeout(()=>URL.revokeObjectURL(url),120000);
+}
 function pdfBlob(q){
- const t=totals(q), pages=[];let commands=[],y=730,page=0;
- const latin=s=>String(s??'').replace(/€/g,'\x80').replace(/[’‘]/g,"'").replace(/[–—]/g,'-').replace(/…/g,'...').replace(/[^\x20-\xff]/g,'?');
+ const t=totals(q), o=pdfOptions(q), pages=[];let commands=[],y=0,page=0,mode='proposal';
+ const provider=q.provider||state.settings;
+ const W=595.32,H=841.92, L=82.3,R=513.02, ink='0.18 0.23 0.31',orange='1 0.55 0',bar='0.965 0.632 0.089',gray='0.58 0.61 0.67';
+ const map={'€':'\x80','’':'\x92','‘':'\x91','“':'\x93','”':'\x94','–':'\x96','—':'\x97','…':'\x85','•':'\x95','\u00a0':' ','\u202f':' '};
+ const latin=s=>[...String(s??'')].map(c=>map[c]??(/[\x20-\xff]/.test(c)?c:'?')).join('');
  const esc=s=>latin(s).replace(/[\\()]/g,'\\$&');
- function put(s,x,y,size=11,bold=false,color='0.12 0.18 0.28'){commands.push(`${color} rg BT /${bold?'F2':'F1'} ${size} Tf 1 0 0 1 ${x} ${y} Tm (${esc(s)}) Tj ET`)}
- function rule(y){commands.push(`0.87 0.90 0.94 RG 0.7 w 42 ${y} m 553 ${y} l S`)}
- function wrap(s,max=76){const out=[];for(const p of String(s??'').split('\n')){let buf='';for(const w0 of p.split(/\s+/)){let w=w0;while(w.length>max){if(buf){out.push(buf);buf=''}out.push(w.slice(0,max));w=w.slice(max)}if(buf&&buf.length+w.length+1>max){out.push(buf);buf=w}else buf+=(buf?' ':'')+w}out.push(buf)}return out}
- function start(){commands=[];page++;commands.push('0.051 0.055 0.075 rg 0 774 595 68 re f');put('Marini Alberto',42,802,23,true,'1 1 1');put('PREVENTIVO  '+q.number,355,806,13,true,'1 1 1');put('Data '+dateLabel(q.date),355,786,10,false,'0.8 0.85 0.92');y=744}
- function finish(){rule(49);put('Preventivo '+q.number+'   |   Pagina '+page,42,30,9,false,'0.38 0.43 0.50');pages.push(commands.join('\n'))}
- function ensure(n){if(y-n<70){finish();start();put('CONTINUA',42,y,9,true,'0.56 0.31 0.0');y-=23}}
- function para(text,x=42,max=85,size=10,bold=false){for(const line of wrap(text,max)){ensure(15);put(line,x,y,size,bold);y-=15}}
- start();const provider=q.provider||state.settings;para(provider.name||'Preventivo',42,60,15,true);if(provider.details)para(provider.details,42,84,10);y-=10;rule(y);y-=20;put('CLIENTE',42,y,9,true,'0.56 0.31 0.0');y-=17;para(q.client,42,74,14,true);if(q.email)para(q.email);if(q.project){y-=5;para(q.project,42,74,13,true)}y-=8;
- for(const l of q.lines){ensure(45);rule(y);y-=18;para(l.name,42,76,12,true);para(`${l.qty} x ${money(l.price)}   |   Totale voce: ${money(lineValue(l))}`,42,82,10);if(l.description)para(l.description,52,81,10);for(const o of l.options)para(`+ ${optionQty(o)} x ${o.name}: ${money(o.price)} cad. / unita servizio`,52,81,10);y-=8}
- ensure(127);rule(y);y-=20;for(const [label,v] of [['Subtotale',t.sub],['Sconto',-t.discount],['Imponibile',t.net],[`IVA (${q.vat}%)`,t.tax]]){put(label,325,y,11);put(money(v),458,y,11,true);y-=20}
- commands.push(`0.996 0.631 0.039 rg 305 ${y-11} 248 30 re f`);put('TOTALE',315,y,12,true,'0.051 0.055 0.075');put(money(t.total),449,y,12,true,'0.051 0.055 0.075');y-=34;if(q.validity){ensure(25);para('Validità: '+q.validity,42,85,10,true)}if(q.notes){ensure(35);para('NOTE E CONDIZIONI',42,75,10,true);para(q.notes)}finish();
- const arr=[null,'<< /Type /Catalog /Pages 2 0 R >>','', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];
- const kids=[];pages.forEach(c=>{let p=arr.length,k=p+1;kids.push(`${p} 0 R`);arr.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${k} 0 R >>`);arr.push(`<< /Length ${c.length} >>\nstream\n${c}\nendstream`)});arr[2]=`<< /Type /Pages /Count ${kids.length} /Kids [${kids.join(' ')}] >>`;
- let out='%PDF-1.4\n%\xe2\xe3\xcf\xd3\n', offsets=[0];for(let i=1;i<arr.length;i++){offsets.push(out.length);out+=`${i} 0 obj\n${arr[i]}\nendobj\n`}const xref=out.length;out+=`xref\n0 ${arr.length}\n0000000000 65535 f \n`+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size ${arr.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+ const fontIdx=f=>({R:0,B:1,M:2,I:3,BI:4}[f]??0);
+ const width=(s,size,f='R')=>[...latin(s)].reduce((a,c)=>a+(PDF_BRAND.fonts[fontIdx(f)].widths[c.charCodeAt(0)-32]??600),0)*size/1000;
+ const num=x=>Number(x.toFixed(3));
+ function put(s,x,y,size=8,f='R',color=ink,align='left'){if(align==='right')x-=width(s,size,f);else if(align==='center')x-=width(s,size,f)/2;commands.push(color+' rg BT /F'+(fontIdx(f)+1)+' '+size+' Tf 1 0 0 1 '+num(x)+' '+num(y)+' Tm ('+esc(s)+') Tj ET')}
+ function rule(y,x1,x2,color=gray,w=0.65){commands.push(color+' RG '+w+' w '+num(x1)+' '+num(y)+' m '+num(x2)+' '+num(y)+' l S')}
+ function wrap(s,max,size,f='R'){const out=[];for(const p of String(s??'').split('\n')){let buf='';for(const word of p.split(/\s+/).filter(Boolean)){let w=word;while(width(w,size,f)>max){if(buf){out.push(buf);buf=''}let n=1;while(n<w.length&&width(w.slice(0,n+1),size,f)<=max)n++;out.push(w.slice(0,n));w=w.slice(n)}if(buf&&width(buf+' '+w,size,f)>max){out.push(buf);buf=w}else buf+=(buf?' ':'')+w}out.push(buf)}return out}
+ function moneyPDF(c){let n=Math.abs(c),i=Math.floor(n/100).toString().replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (c<0?'-':'')+'€ '+i+(n%100?','+String(n%100).padStart(2,'0'):'')}
+ function start(kind,continuation=false){commands=[];page++;mode=kind;commands.push(bar+' rg 0 806.5 '+W+' 35.42 re f','q 222 0 0 42 35 743 cm /Logo Do Q');if(kind==='proposal')y=continuation?686:625;else if(kind==='acceptance')y=682;else y=690}
+ function finish(){rule(35.9,36,559,bar,1.4);put('info@marinialberto.it',116,23.1,7,'M','0 0 0');put('Marini Alberto',W/2,23.1,7,'B','0 0 0','center');put('www.marinialberto.it',479,23.1,7,'M','0 0 0','right');pages.push(commands.join('\n'))}
+ function ensure(n){if(y-n<65){const current=mode;finish();start(current,true)}}
+ function para(text,{x=L,max=R-L,size=8,f='R',color=ink,align='left',leading=10.4}={}){for(const line of wrap(text,max,size,f)){ensure(leading);put(line,x,y,size,f,color,align);y-=leading}}
+ function headline(text,price){const name=String(text).toUpperCase(),amount=price===undefined?'':' | '+moneyPDF(price);const fw=width(name,8,'B'),aw=width(amount,8,'B');ensure(30);if(!amount||fw+aw>R-L){para(name,{f:'B',color:orange,leading:10.4});if(amount)para(moneyPDF(price),{f:'B',leading:10.4})}else{put(name,L,y,8,'B',orange);put(amount,L+fw,y,8,'B');y-=10.4}}
+ function desc(s){for(const line of String(s||'').split('\n')){if(!line.trim()){y-=5;continue}const bullet=/^\s*[-•]\s*/.test(line);para(line,{x:bullet?103.25:L,max:bullet?R-103.25:R-L,leading:bullet?12:10.4})}}
+ function labeled(label,value,x=106.22){const size=8,avail=R-x;const words=String(value||'').split(/\s+/).filter(Boolean);let first='';const lw=width(label+' ',size,'B');while(words.length&&width(first+(first?' ':'')+words[0],size,'R')<=avail-lw)first+=(first?' ':'')+words.shift();ensure(22);put(label,x,y,size,'B');if(first)put(first,x+lw,y,size);y-=10.4;if(words.length)para(words.join(' '),{x,max:avail});}
+ start('proposal');
+ // Original has a clean letterhead: no header-side metadata; recipient follows logo on the right.
+ let addrY=713;const oldY=y;y=addrY;para('Spettabile',{x:R,max:260,align:'right',leading:14});para(q.client,{x:R,max:260,align:'right',f:'B',leading:10.4});if(o.address)para(o.address,{x:R,max:260,align:'right'});if(q.email)para(q.email,{x:R,max:260,align:'right'});const recipientEnd=y;y=Math.min(oldY,recipientEnd-30);
+ if(q.number||q.date){put((q.number?'N. '+q.number:'')+(q.number&&q.date?'  ·  ':'')+(q.date?dateLabel(q.date):''),R,y+15,7,'R','0.37 0.42 0.47','right')}
+ para((o.title||'PROPOSTA ECONOMICA').toUpperCase(),{size:10,f:'B',color:orange,leading:11.2});
+ if(o.intro)para(o.intro,{leading:10.4});y-=17;
+ for(const l of q.lines){headline(l.name,q.lines.length>1?lineValue(l):undefined);if(l.description){if(q.lines.length===1){para('Cosa comprende:');}desc(l.description)}if(l.qty!==1||l.options.length){para(l.qty+' × '+moneyPDF(l.price),{leading:10.4});for(const opt of l.options)para('- '+optionQty(opt)+' × '+opt.name+' | '+moneyPDF(opt.price)+' cad.',{x:103.25,max:R-103.25,leading:12})}y-=13}
+ ensure(45);
+ if(t.discount||t.tax){para('Subtotale: '+moneyPDF(t.sub));if(t.discount)para('Sconto ('+q.discount+'%): '+moneyPDF(-t.discount));if(t.tax)para('IVA ('+q.vat+'%): '+moneyPDF(t.tax))}
+ para(o.investment||'Totale preventivo',{f:'B',leading:13});para(moneyPDF(t.total),{size:12,f:'B',leading:16});
+ if(o.extras){ensure(45);y-=22;para('ATTIVITÀ EXTRA',{size:10,f:'B',color:orange,leading:13});for(const line of o.extras.split('\n')){if(!line.trim()){y-=14;continue}const m=line.match(/^(.*?)\s*\|\s*(.+)$/);if(m){ensure(24);const left=m[1].toUpperCase(),right=' | '+m[2],fw=width(left,8,'B');if(fw+width(right,8,'B')<=R-L){put(left,L,y,8,'B',orange);put(right,L+fw,y,8,'B');y-=10.4}else{para(left,{f:'B',color:orange});para(m[2],{f:'B'})}}else para(line)}}
+ finish();
+ if(q.validity||q.notes||o.signature||provider.details){
+   start('acceptance');const X=106.22,MAX=R-X;
+   if(q.validity){labeled('Validità dell’offerta:',q.validity,X);y-=10}
+   if(q.notes){const blocks=q.notes.split('\n');for(const line of blocks){if(!line.trim()){y-=10;continue}const m=line.match(/^([^:]{3,65}):\s+(.+)$/);if(m)labeled(m[1]+':',m[2],X);else para(line,{x:X,max:MAX});}y-=22}
+   if(provider.details){y-=10;para(provider.details,{x:X,max:MAX,size:8});y-=8}
+   if(o.signature){ensure(178);y=Math.min(y-9,589);put(provider.name||'Marini Alberto',X,y,9,'BI',orange);y-=95;put('Per accettazione del preventivo',X,y,9,'B');y-=20;put('Il Cliente – timbro e firma',X,y,9,'I');y-=37;rule(y,X,X+141.5,gray,0.65)}
+   finish();
+ }
+ if(o.terms){start('terms');const X=113.8,TX=131.8;para('CONDIZIONI GENERALI DI CONTRATTO',{x:X,max:R-X,size:10,f:'B',color:orange,leading:16});y-=13;let numbered=false;for(const line of o.terms.split('\n')){if(!line.trim()){y-=10;continue}const m=line.match(/^\s*(\d+[.)])\s*(.+)$/);if(m){ensure(25);put(m[1],X,y,8,'B');para(m[2],{x:TX,max:R-TX,f:'B'});numbered=true}else para(line,{x:numbered?TX:X,max:R-(numbered?TX:X)})}finish()}
+ // Embed all Montserrat faces (OFL), with WinAnsi metrics and actual high-resolution original brand mark.
+ const arr=[null,'<< /Type /Catalog /Pages 2 0 R >>',''];const fontRefs=[];
+ function add(obj){const i=arr.length;arr.push(obj);return i}
+ function bin(b64){const chars='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';let out='',bits=0,count=0;for(const c of b64){if(c==='=')break;let v=chars.indexOf(c);if(v<0)continue;bits=(bits<<6)|v;count+=6;if(count>=8){count-=8;out+=String.fromCharCode((bits>>count)&255)}}return out}
+ for(const f of PDF_BRAND.fonts){const data=bin(f.data), ff=add('<< /Length '+data.length+' /Length1 '+f.len+' /Filter /FlateDecode >>\nstream\n'+data+'\nendstream');
+  const fd=add('<< /Type /FontDescriptor /FontName /'+f.name+' /Flags '+(32+(f.italic?64:0))+' /FontBBox ['+f.bbox.join(' ')+'] /ItalicAngle '+f.angle+' /Ascent '+f.ascent+' /Descent '+f.descent+' /CapHeight '+f.cap+' /StemV '+(f.bold?120:80)+' /FontFile2 '+ff+' 0 R >>');
+  fontRefs.push(add('<< /Type /Font /Subtype /TrueType /BaseFont /'+f.name+' /FirstChar 32 /LastChar 255 /Widths ['+f.widths.join(' ')+'] /Encoding /WinAnsiEncoding /FontDescriptor '+fd+' 0 R >>'));
+ }
+ const ld=bin(PDF_BRAND.logo),logo=add('<< /Type /XObject /Subtype /Image /Width '+PDF_BRAND.logoWidth+' /Height '+PDF_BRAND.logoHeight+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+ld.length+' >>\nstream\n'+ld+'\nendstream');
+ const resources='<< /Font << '+fontRefs.map((n,i)=>'/F'+(i+1)+' '+n+' 0 R').join(' ')+' >> /XObject << /Logo '+logo+' 0 R >> >>';
+ const kids=[];pages.forEach(c=>{let p=arr.length,k=p+1;kids.push(p+' 0 R');arr.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+W+' '+H+'] /Resources '+resources+' /Contents '+k+' 0 R >>');arr.push('<< /Length '+c.length+' >>\nstream\n'+c+'\nendstream')});arr[2]='<< /Type /Pages /Count '+kids.length+' /Kids ['+kids.join(' ')+'] >>';
+ let out='%PDF-1.4\n%\xe2\xe3\xcf\xd3\n', offsets=[0];for(let i=1;i<arr.length;i++){offsets.push(out.length);out+=i+' 0 obj\n'+arr[i]+'\nendobj\n'}const xref=out.length;out+='xref\n0 '+arr.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+arr.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
  return new Blob([Uint8Array.from(out,c=>c.charCodeAt(0)&255)],{type:'application/pdf'})
 }
 async function sharePdf(q){const blob=pdfBlob(q),name=`Preventivo-${q.number||'bozza'}.pdf`,file=new File([blob],name,{type:'application/pdf'});try{if(navigator.canShare?.({files:[file]})&&navigator.share){await navigator.share({files:[file],title:`Preventivo ${q.number}`});return}}catch(e){if(e.name==='AbortError')return}download(blob,name);notify('PDF pronto.')}
@@ -330,7 +391,7 @@ function error(form,id,msg){const e=form.querySelector('#'+id);e.hidden=false;e.
 document.addEventListener('submit',e=>{const f=e.target;if(!['serviceForm','lineForm','settingsForm'].includes(f.id))return;e.preventDefault();const fd=new FormData(f);
  if(f.id==='serviceForm'){const name=String(fd.get('name')||'').trim(),price=valPrice(fd.get('price')),options=[...f.querySelectorAll('[data-opt-id]')].map(row=>({id:row.dataset.optId,name:row.querySelector('[name=optionName]').value.trim(),price:valPrice(row.querySelector('[name=optionPrice]').value),...(row.querySelector('[name=optionRepeatable]').checked?{repeatable:true}:{})}));if(!name||price===null||options.some(o=>!o.name||o.price===null)){error(f,'serviceError','Inserisci nomi e importi validi (massimo due decimali).');return}const s={id:f.dataset.id,name,category:String(fd.get('category')),price,description:String(fd.get('description')||''),options},i=state.services.findIndex(a=>a.id===s.id);if(i>=0){if(state.services[i].catalogArchivalOptOut)s.catalogArchivalOptOut=true;if(state.services[i].archived)s.archived=true;state.services[i]=s}else state.services.push(s);persist();close();render();notify('Servizio salvato.')}
  if(f.id==='lineForm'){const l=lineFromForm(f);if(!l){error(f,'lineError','Controlla nome, importo e quantità intere dei servizi e supplementi.');return}const i=state.draft.lines.findIndex(x=>x.id===l.id);if(i>=0)state.draft.lines[i]=l;else state.draft.lines.push(l);persist();navigate('quote');notify('Voce aggiunta al preventivo.')}
- if(f.id==='settingsForm'){const v=numPct(fd.get('defaultVat'));if(v===null){notify('Aliquota non valida.');return}state.settings={name:String(fd.get('name')).trim(),details:String(fd.get('details')).trim(),defaultVat:v};persist();close();notify('Impostazioni salvate.')}
+ if(f.id==='settingsForm'){const v=numPct(fd.get('defaultVat'));if(v===null){notify('Aliquota non valida.');return}state.settings={...state.settings,name:String(fd.get('name')).trim(),details:String(fd.get('details')).trim(),defaultVat:v};persist();close();notify('Impostazioni salvate.')}
 });
 document.addEventListener('input',e=>{const el=e.target;if(el.dataset?.briefRow!==undefined){const i=Number(el.dataset.briefRow),item=briefItems[i];if(item){if(['serviceId','browseCategory'].includes(el.dataset.briefField))return;if(el.dataset.briefOption!==undefined)item.options[el.dataset.briefOption]=el.type==='checkbox'?(el.checked?'1':'0'):el.value;else if(el.dataset.briefField&&el.dataset.briefField!=='serviceId')item[el.dataset.briefField]=el.value;item.reviewed=false;refreshBriefRow(i)}return;}if(el.matches('[data-draft]')){const k=el.name;if(k==='vat'||k==='discount'){const v=numPct(el.value);if(v===null){el.setCustomValidity('Inserisci un valore da 0 a 100.');return}el.setCustomValidity('');state.draft[k]=v;updateTotals()}else state.draft[k]=el.value;persist()}
  if(el.id==='catalogSearch'||el.id==='pickerSearch'){const kind=el.id==='catalogSearch'?'catalog':'picker';browse[kind].query=el.value;updateBrowser(kind)}
@@ -364,11 +425,13 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  case 'remove-line':state.draft.lines=state.draft.lines.filter(l=>l.id!==ref);persist();render();break;
  case 'reset':if(discardAllowed()){newDraft();navigate('quote')}break;
  case 'save-quote':saveQuote();break;
- case 'pdf':if(saveQuote())sharePdf(state.draft);break;
+ case 'pdf':if(saveQuote())showPdfOptions(state.draft);break;
+ case 'preview-pdf':{const q=collectPdfOptions();if(q)previewPdf(q);break;}
+ case 'export-pdf':{const q=collectPdfOptions();if(q)sharePdf(q);break;}
  case 'open-quote':{const q=getQuote(ref);if(q)showSaved(q);break}
  case 'edit-quote':{const q=getQuote(ref);if(q&&discardAllowed()){state.draft=clone(q);persist();navigate('quote')}break}
- case 'copy-quote':{const q=getQuote(ref);if(q&&discardAllowed()){state.draft=clone(q);state.draft.id=id();state.draft.number='';delete state.draft.provider;state.draft.date=today();persist();navigate('quote')}break}
- case 'saved-pdf':{const q=getQuote(ref);if(q)sharePdf(q);break}
+ case 'copy-quote':{const q=getQuote(ref);if(q&&discardAllowed()){state.draft=clone(q);state.draft.id=id();state.draft.number='';delete state.draft.provider;if(state.draft.pdfMeta){state.draft.pdfMeta.address="";state.draft.pdfMeta.intro="";}state.draft.date=today();persist();navigate('quote')}break}
+ case 'saved-pdf':{const q=getQuote(ref);if(q)showPdfOptions(q);break}
  case 'delete-quote':if(confirm('Eliminare il preventivo dallo storico?')){state.quotes=state.quotes.filter(q=>q.id!==ref);if(state.draft.id===ref)newDraft();persist();close();render();notify('Preventivo eliminato.')}break;
  case 'backup':exportBackup();break;
  case 'restore':$('#backupInput').click();break;
